@@ -2,7 +2,8 @@
 
 Public commands:
   onboard interview   4-question setup → writes 5 config YAMLs locally
-  init-client         Day-1 / Day-N GitHub setup (teams, repos, gitflow, board)
+  add-repo            Declare a new app repo in governance + service-catalog config (no forge calls)
+  init-client         Day-1 / Day-N forge setup (teams, repos, gitflow, board)
   apply-scaffold      Cookiecutter scaffold from scaffold-<org>.yaml
   apply-harness       Pin constitution + seed agent skills from harness-<org>.yaml
   reset-harness       Clear local harness materialization before remount
@@ -14,7 +15,7 @@ Public commands:
                       (--format json: same checks, machine-readable stdout)
   doctor              Preflight: token, config, version checks
   clients             List registered clients (~/.config/launchpad/clients.yaml)
-  whoami              Verify GITHUB_TOKEN and print login
+  whoami              Verify GITHUB_TOKEN/GITLAB_TOKEN and print login
 
 All apply commands are dry-run by default — pass --apply to execute.
 All commands require --meta OR --repo <name> (no --all flag).
@@ -244,6 +245,20 @@ def cmd_apply_forge_templates(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_add_repo(args: argparse.Namespace) -> int:
+    from launchpad.commands.add_repo import run_add_repo
+
+    teams = [t.strip() for t in (args.teams or "").split(",") if t.strip()]
+    return run_add_repo(
+        args.name,
+        stack=args.stack or "",
+        teams=teams,
+        visibility=args.visibility or "",
+        description=args.description or "",
+        config_dir=_config_dir(args),
+    )
+
+
 def cmd_apply_gates(args: argparse.Namespace) -> int:
     from launchpad.commands.apply_gates import run_apply_gates
 
@@ -288,7 +303,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="launchpad",
         description=(
-            f"Launchpad factory automation (v{__version__} · GitHub only).\n"
+            f"Launchpad factory automation (v{__version__} · GitHub + GitLab).\n"
             "Pass --client <id> to select your programme (see: launchpad clients).\n"
             "All commands are dry-run by default — pass --apply to execute."
         ),
@@ -324,10 +339,23 @@ def build_parser() -> argparse.ArgumentParser:
     # ── onboard ───────────────────────────────────────────────────────────────
     add_onboard_parser(sub)
 
+    # ── add-repo ──────────────────────────────────────────────────────────────
+    p = sub.add_parser(
+        "add-repo",
+        help="Declare a new app repo in governance + service-catalog config (no forge calls)",
+    )
+    p.add_argument("name", metavar="NAME", help="repo slug, e.g. example-api")
+    p.add_argument("--stack", default="", help="stack profile (prompted if omitted)")
+    p.add_argument("--teams", default="", help="comma-separated team slugs (prompted if omitted)")
+    p.add_argument("--visibility", default="", choices=["", "private", "public", "internal"])
+    p.add_argument("--description", default="")
+    p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")
+    p.set_defaults(func=cmd_add_repo)
+
     # ── init-client ───────────────────────────────────────────────────────────
     p = sub.add_parser(
         "init-client",
-        help="Day-1/Day-N: ensure teams, repo, gitflow, board on GitHub",
+        help="Day-1/Day-N: ensure teams, repo, gitflow, board on the forge",
     )
     _add_scope_flags(p)
     _add_apply_flags(p)
