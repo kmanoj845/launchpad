@@ -197,18 +197,20 @@ def _setup_local_repo(
             else:
                 print(f"  ✔  committed config/ and pushed to {remote_url}")
                 if integration_branch != default_branch:
+                    # integration_branch may already exist on the remote, created
+                    # (via the forge API, ensure_repo/branch step) from the bare
+                    # auto-init commit — before config/ existed on default_branch.
+                    # Branch it locally off the now-current default_branch and
+                    # fast-forward the remote to match, rather than checking out
+                    # that stale origin ref and losing config/ from the tree.
                     _run(["git", "fetch", "origin"], repo_path)
-                    co = _run(["git", "checkout", "-B", integration_branch, f"origin/{integration_branch}"], repo_path)
-                    if co.returncode == 0:
+                    _run(["git", "checkout", "-B", integration_branch, default_branch], repo_path)
+                    push = _run(["git", "push", "-u", "origin", integration_branch], repo_path)
+                    if push.returncode == 0:
                         print(f"  ✔  checked out {integration_branch}")
                     else:
-                        local = _run(["git", "branch", integration_branch], repo_path)
-                        push = _run(["git", "push", "-u", "origin", integration_branch], repo_path)
-                        if push.returncode == 0:
-                            _run(["git", "checkout", integration_branch], repo_path)
-                            print(f"  ✔  pushed and checked out {integration_branch}")
-                        elif local.returncode != 0:
-                            print(f"  WARN: could not set up {integration_branch}: {co.stderr.strip()}")
+                        print(f"  WARN: could not push {integration_branch}: {push.stderr.strip()}")
+                        print(f"  Push manually: cd {repo_path} && git push -u origin {integration_branch}")
         else:
             print(f"  ✔  git init done (nothing to commit yet)")
     else:
