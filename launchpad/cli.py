@@ -36,6 +36,7 @@ from launchpad.clients import (
 )
 from launchpad.doctor import run as run_doctor
 from launchpad.github_client import GitHubClient, GitHubError
+from launchpad.gitlab_client import GitLabError
 from launchpad.onboarding.cli import add_onboard_parser
 from launchpad.onboarding.errors import OnboardingError
 from launchpad.schema.errors import SchemaError
@@ -154,8 +155,25 @@ def cmd_clients(args: argparse.Namespace) -> int:
 
 
 def cmd_whoami(args: argparse.Namespace) -> int:
-    with GitHubClient(dry_run=False) as client:
-        print(client.whoami())
+    forge_provider = "github"
+    try:
+        config_dir = _config_dir(args)
+        prog_path = config_dir / "programme.yaml"
+        if prog_path.is_file():
+            from launchpad.schema.programme import load_programme
+
+            forge_provider = load_programme(prog_path).forge_provider
+    except (ClientRegistryError, SchemaError):
+        pass
+
+    if forge_provider == "gitlab":
+        from launchpad.gitlab_client import GitLabClient
+
+        with GitLabClient(dry_run=False) as client:
+            print(client.whoami())
+    else:
+        with GitHubClient(dry_run=False) as client:
+            print(client.whoami())
     return 0
 
 
@@ -300,7 +318,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_clients)
 
     # ── whoami ────────────────────────────────────────────────────────────────
-    p = sub.add_parser("whoami", help="Verify GITHUB_TOKEN and print GitHub login")
+    p = sub.add_parser("whoami", help="Verify GITHUB_TOKEN/GITLAB_TOKEN and print login")
     p.set_defaults(func=cmd_whoami)
 
     # ── onboard ───────────────────────────────────────────────────────────────
@@ -496,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return args.func(args)
-    except GitHubError as exc:
+    except (GitHubError, GitLabError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         body = getattr(exc, "body", "")
         if body:

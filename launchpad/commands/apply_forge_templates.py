@@ -1,7 +1,7 @@
 """apply-forge-templates — seed issue forms and PR template from kit + governance.
 
-Writes contributor-facing forge artifacts into the local repo clone (GitHub today;
-GitLab planned v0.6). Does not touch harness pins, skills, or CODEOWNERS.
+Writes contributor-facing forge artifacts into the local repo clone (GitHub or GitLab).
+Does not touch harness pins, skills, or CODEOWNERS.
 
 Usage:
   launchpad apply-forge-templates --meta [--apply]
@@ -113,13 +113,6 @@ def run_apply_forge_templates(
         return 1
 
     provider = prog.forge_provider
-    if provider == "gitlab":
-        print(
-            "ERROR: forge provider 'gitlab' is not yet supported for apply-forge-templates "
-            "(planned v0.6).",
-            file=sys.stderr,
-        )
-        return 1
 
     ws = resolve_programme_workspace(
         client_id=client_id,
@@ -161,8 +154,9 @@ def run_apply_forge_templates(
         client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
         client_prefix = f"--client {client_id} " if client_id else ""
         target_flag = "--meta" if meta else f"--repo {target}"
+        forge_dir = ".gitlab/" if provider == "gitlab" else ".github/"
         print_next_box([
-            'git add .github/ && git commit -m "chore: forge templates"',
+            f'git add {forge_dir} && git commit -m "chore: forge templates"',
             f"launchpad {client_prefix}status {target_flag}".strip(),
         ])
 

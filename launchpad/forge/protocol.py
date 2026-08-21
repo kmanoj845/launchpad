@@ -1,9 +1,4 @@
-"""ForgeProvider protocol — abstraction over GitHub (and future providers).
-
-Implementing a new provider (e.g. GitLab in v0.6):
-  1. Add providers/gitlab.py implementing ForgeProvider.
-  2. Register in providers/__init__.py.
-  3. Update programme.yaml schema to accept provider: gitlab.
+"""ForgeProvider protocol — abstraction over GitHub and GitLab.
 
 Every method receives only primitive types (str, dict, bool) so the protocol
 is easy to implement and test without heavy fixtures.

@@ -72,15 +72,24 @@ def _community_skills_yaml_block(profile: HarnessProfile) -> str:
     return "\n".join(lines)
 
 
-def _seed_codeowners(repo_path: Path, tpl_name: str, org: str, *, apply: bool) -> None:
+def _codeowners_dest_rel(provider: str) -> str:
+    # GitHub reads .github/CODEOWNERS; GitLab reads CODEOWNERS at repo root
+    # (or .gitlab/CODEOWNERS — root is the documented primary location).
+    return "CODEOWNERS" if provider == "gitlab" else ".github/CODEOWNERS"
+
+
+def _seed_codeowners(
+    repo_path: Path, tpl_name: str, org: str, *, provider: str = "github", apply: bool
+) -> None:
     tpl_path = _resolve_kit_template(tpl_name)
     if tpl_path is None:
         print(f"  WARN: CODEOWNERS template '{tpl_name}' not found in kit templates/ — skipping")
         return
 
-    dest = repo_path / ".github" / "CODEOWNERS"
+    dest_rel = _codeowners_dest_rel(provider)
+    dest = repo_path / dest_rel
     if not apply:
-        print(f"    [dry-run] CODEOWNERS  ← {tpl_name}  →  .github/CODEOWNERS")
+        print(f"    [dry-run] CODEOWNERS  ← {tpl_name}  →  {dest_rel}")
         print(f"              (replace '{_TEMPLATE_ORG_PLACEHOLDER}' → '{org}')")
         return
 
@@ -463,6 +472,7 @@ _DELIVERY_WORKFLOW_TEMPLATES: tuple[str, ...] = (
     "github/workflows/ci.yml",
     "github/workflows/policy-branch-name.yml",
 )
+_GITLAB_CI_TEMPLATE = "gitlab/gitlab-ci.yml"
 
 
 def _seed_delivery_workflows(
@@ -470,10 +480,39 @@ def _seed_delivery_workflows(
     *,
     delivery_contract: str,
     profile_name: str,
+    provider: str = "github",
     apply: bool,
 ) -> None:
-    """Seed SDD delivery GitHub workflows into app repos (skip meta-pm)."""
+    """Seed SDD delivery CI config into app repos (skip meta-pm).
+
+    GitHub gets one workflow file per job (.github/workflows/*.yml).
+    GitLab has no equivalent multi-file mechanism — both jobs live in the
+    single root .gitlab-ci.yml, gated by MR/branch rules instead of by which
+    file exists.
+    """
     if profile_name == PM_HARNESS_PROFILE or not delivery_contract:
+        return
+
+    if provider == "gitlab":
+        tpl_path = _resolve_kit_template(_GITLAB_CI_TEMPLATE)
+        dest = repo_path / ".gitlab-ci.yml"
+        if tpl_path is None:
+            print(
+                f"  WARN: CI template '{_GITLAB_CI_TEMPLATE}' not found in kit — skipping",
+                file=sys.stderr,
+            )
+            return
+        if not apply:
+            if dest.is_file():
+                print("    [dry-run] skip (exists)  .gitlab-ci.yml")
+            else:
+                print(f"    [dry-run] .gitlab-ci.yml  ← {_GITLAB_CI_TEMPLATE}")
+            return
+        if dest.is_file():
+            print("  –  skip (exists)  .gitlab-ci.yml  (use --force to overwrite)")
+            return
+        dest.write_text(tpl_path.read_text(encoding="utf-8"), encoding="utf-8")
+        print(f"  ✔  CI  ← {_GITLAB_CI_TEMPLATE}  →  .gitlab-ci.yml")
         return
 
     for kit_rel in _DELIVERY_WORKFLOW_TEMPLATES:
@@ -610,6 +649,7 @@ def _apply_harness_to_repo(
     meta_repo: str,
     board_name: str = "",
     board_url: str = "",
+    provider: str = "github",
     apply: bool = False,
 ) -> int:
     prayog_submodule = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
@@ -685,7 +725,7 @@ def _apply_harness_to_repo(
             harness_profile_name=profile_name,
             apply=False,
         )
-        _seed_codeowners(repo_path, profile.codeowners_template, org, apply=False)
+        _seed_codeowners(repo_path, profile.codeowners_template, org, provider=provider, apply=False)
         _seed_harness_pin(
             repo_path,
             profile.harness_pin_template,
@@ -715,6 +755,7 @@ def _apply_harness_to_repo(
             repo_path,
             delivery_contract=delivery_contract,
             profile_name=profile_name,
+            provider=provider,
             apply=False,
         )
         return 0
@@ -798,7 +839,7 @@ def _apply_harness_to_repo(
     community_names = install_community_skills(repo_path, profile, apply=True)
     all_skill_names = skill_names + community_names
 
-    _seed_codeowners(repo_path, profile.codeowners_template, org, apply=True)
+    _seed_codeowners(repo_path, profile.codeowners_template, org, provider=provider, apply=True)
     _seed_harness_pin(
         repo_path,
         profile.harness_pin_template,
@@ -828,6 +869,7 @@ def _apply_harness_to_repo(
         repo_path,
         delivery_contract=delivery_contract,
         profile_name=profile_name,
+        provider=provider,
         apply=True,
     )
     return 0
@@ -941,9 +983,10 @@ def _run_apply_harness(
         report.add_check("profile", True, f"no profile for stack {stack} — skipped")
         return done(0)
 
+    provider = prog.forge_provider if prog else "github"
     profile = h.profiles[profile_name]
     repo_path = Path(ws).expanduser().resolve() / target
-    binding = resolve_board_binding(org, gov.project_board)
+    binding = resolve_board_binding(org, gov.project_board, provider=provider)
     board_name = binding.name if binding.configured and profile_name != PM_HARNESS_PROFILE else ""
     board_url = binding.url if binding.configured and profile_name != PM_HARNESS_PROFILE else ""
 
@@ -966,6 +1009,7 @@ def _run_apply_harness(
         meta_repo=meta_repo,
         board_name=board_name,
         board_url=board_url,
+        provider=provider,
         apply=apply,
     )
     if result != 0:
@@ -982,9 +1026,10 @@ def _run_apply_harness(
         target_flag = "--meta" if meta else f"--repo {target}"
         next_steps = [f"launchpad {client_prefix}status {target_flag}".strip()]
         if not meta and h.delivery_contract:
+            ci_paths = ".gitlab-ci.yml" if provider == "gitlab" else ".github/workflows/"
             next_steps.insert(
                 0,
-                'git add .harness-pin.yaml .github/workflows/ && git commit -m "chore: sync harness and delivery workflows"',
+                f'git add .harness-pin.yaml {ci_paths} && git commit -m "chore: sync harness and delivery workflows"',
             )
         print_next_box(next_steps)
 

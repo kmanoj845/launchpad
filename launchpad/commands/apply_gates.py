@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from launchpad.clients import ClientRegistryError, resolve_programme_workspace
-from launchpad.forge.providers.github import GitHubForgeProvider
+from launchpad.forge.providers import get_provider
 from launchpad.harness.paths import PM_HARNESS_PROFILE, PRAYOG_SKILLS_SUBMODULE_REL
 from launchpad.harness.skills_resolve import (
     HarnessResolveError,
@@ -114,7 +114,7 @@ def run_apply_gates(
     print(f"  contract: {actual_contract}")
 
     errors = 0
-    with GitHubForgeProvider(dry_run=not apply) as forge:
+    with get_provider(programme.forge_provider)(dry_run=not apply) as forge:
         for label in labels:
             forge.ensure_label(
                 governance.org,

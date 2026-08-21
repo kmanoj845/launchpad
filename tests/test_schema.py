@@ -45,9 +45,9 @@ class TestProgrammeSchema:
         with pytest.raises(SchemaError, match="missing required field 'org'"):
             ProgrammeSchema({"programme": "Test"})
 
-    def test_gitlab_provider_rejected(self):
-        with pytest.raises(SchemaError, match="not yet supported"):
-            ProgrammeSchema({"programme": "Test", "org": "acme", "forge": {"provider": "gitlab"}})
+    def test_gitlab_provider_accepted(self):
+        prog = ProgrammeSchema({"programme": "Test", "org": "acme", "forge": {"provider": "gitlab"}})
+        assert prog.forge_provider == "gitlab"
 
     def test_unknown_provider_rejected(self):
         with pytest.raises(SchemaError, match="Unknown forge.provider"):

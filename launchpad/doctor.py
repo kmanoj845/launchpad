@@ -4,8 +4,8 @@ Checks:
   • clients.yaml exists and active client is resolvable
   • programme.yaml exists and is valid
   • programme_slug matches the active client id
-  • env.d/<id>.env exists with a real GITHUB_TOKEN (not placeholder)
-  • GitHub API is reachable with the token
+  • env.d/<id>.env exists with a real GITHUB_TOKEN/GITLAB_TOKEN (not placeholder)
+  • forge API (GitHub or GitLab) is reachable with the token
   • .launchpad-version pin at meta root matches installed version
 """
 
@@ -25,6 +25,7 @@ from launchpad.clients import (
     resolve_client_path,
 )
 from launchpad.github_client import GitHubClient, GitHubError
+from launchpad.gitlab_client import GitLabClient, GitLabError
 
 
 _TOKEN_PLACEHOLDER = "github_pat_REPLACE_ME"
@@ -72,6 +73,7 @@ def run(*, verbose: bool = False) -> int:
             errors.append(str(exc))
 
     programme_slug_from_yaml: str = ""
+    forge_provider = "github"
     if meta_path:
         prog_path = meta_path / "config" / "programme.yaml"
         if prog_path.is_file():
@@ -79,6 +81,7 @@ def run(*, verbose: bool = False) -> int:
                 from launchpad.schema.programme import load_programme
                 prog = load_programme(prog_path)
                 programme_slug_from_yaml = prog.programme_slug
+                forge_provider = prog.forge_provider
                 print(f"programme: {prog.programme}  (slug: {prog.programme_slug}  org: {prog.org})")
 
                 if client_id and programme_slug_from_yaml and client_id != programme_slug_from_yaml:
@@ -124,29 +127,39 @@ def run(*, verbose: bool = False) -> int:
             except Exception as exc:
                 warnings.append(f"harness YAML invalid: {exc}")
 
-    # ── GitHub token ─────────────────────────────────────────────────────────
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
+    # ── Forge token ──────────────────────────────────────────────────────────
+    if forge_provider == "gitlab":
+        token_var = "GITLAB_TOKEN"
+        token = os.environ.get("GITLAB_TOKEN") or ""
+    else:
+        token_var = "GITHUB_TOKEN"
+        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
     if not token:
         env_hint = ENV_D_DIR / f"{client_id or '<slug>'}.env"
         errors.append(
-            f"GITHUB_TOKEN not set\n"
+            f"{token_var} not set\n"
             f"  Add it to {env_hint} and make sure the env file is loaded.\n"
             f"  The token is loaded automatically when you pass --client <id>."
         )
     elif token == _TOKEN_PLACEHOLDER:
         env_file_path = ENV_D_DIR / f"{client_id or 'unknown'}.env"
         errors.append(
-            f"GITHUB_TOKEN is still the placeholder value\n"
+            f"{token_var} is still the placeholder value\n"
             f"  Replace it with a real PAT in {env_file_path}"
         )
     else:
-        print("GITHUB_TOKEN: set")
+        print(f"{token_var}: set")
         try:
-            with GitHubClient(dry_run=False) as client:
-                login = client.whoami()
-            print(f"github user: {login}")
-        except GitHubError as exc:
-            errors.append(f"GitHub API error: {exc}")
+            if forge_provider == "gitlab":
+                with GitLabClient(dry_run=False) as client:
+                    login = client.whoami()
+                print(f"gitlab user: {login}")
+            else:
+                with GitHubClient(dry_run=False) as client:
+                    login = client.whoami()
+                print(f"github user: {login}")
+        except (GitHubError, GitLabError) as exc:
+            errors.append(f"forge API error: {exc}")
 
     print()
     for w in warnings:

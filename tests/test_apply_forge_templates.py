@@ -156,6 +156,21 @@ def test_forge_templates_present_meta(forge_config_dir: Path, meta_repo_path: Pa
     assert forge_templates_present(meta_repo_path, entries)
 
 
-def test_gitlab_layout_not_implemented() -> None:
-    with pytest.raises(NotImplementedError):
-        get_layout("gitlab", is_meta=True)
+def test_gitlab_layout_meta_entries() -> None:
+    entries = get_layout("gitlab", is_meta=True)
+    dest_paths = {e.dest_rel for e in entries}
+    assert ".gitlab/issue_templates/Feature.md" in dest_paths
+    assert ".gitlab/merge_request_templates/Default.md" in dest_paths
+
+
+def test_gitlab_layout_app_entries_drop_codebase_field() -> None:
+    kit_dir = Path(__file__).resolve().parents[1] / "launchpad" / "templates"
+    entries = get_layout("gitlab", is_meta=False)
+    feature = next(e for e in entries if e.dest_rel.endswith("Feature.md"))
+    text = (kit_dir / feature.kit_name).read_text(encoding="utf-8")
+    assert "{{REPO_LIST_YAML}}" not in text
+
+
+def test_unknown_layout_provider_raises() -> None:
+    with pytest.raises(ValueError, match="Unknown forge provider"):
+        get_layout("bitbucket", is_meta=True)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from launchpad.forge.providers.github import GitHubForgeProvider
+from launchpad.forge.providers import get_provider
 from launchpad.harness.paths import PM_HARNESS_PROFILE
 from launchpad.programme.board_binding import enrich_board_binding, resolve_board_binding
 from launchpad.schema import SchemaError
@@ -17,6 +17,16 @@ from launchpad.ui import print_next_box
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
     matches = list(config_dir.glob(pattern))
     return matches[0] if matches else None
+
+
+def _forge_client(provider: str):
+    if provider == "gitlab":
+        from launchpad.gitlab_client import GitLabClient
+
+        return GitLabClient(dry_run=False)
+    from launchpad.github_client import GitHubClient
+
+    return GitHubClient(dry_run=False)
 
 
 def run_board_bind(
@@ -46,16 +56,16 @@ def run_board_bind(
         return 1
 
     org = governance.org
-    binding = resolve_board_binding(org, governance.project_board)
+    provider = programme.forge_provider
+    binding = resolve_board_binding(org, governance.project_board, provider=provider)
 
     if apply and binding.configured:
         try:
-            from launchpad.github_client import GitHubClient
-
-            with GitHubClient(dry_run=False) as client:
+            client = _forge_client(provider)
+            with client:
                 binding = enrich_board_binding(binding, client)
         except Exception as exc:  # noqa: BLE001 — surface token/API issues clearly
-            print(f"WARN: could not enrich board from GitHub API: {exc}", file=sys.stderr)
+            print(f"WARN: could not enrich board from {provider} API: {exc}", file=sys.stderr)
 
     print(f"Programme board binding ({org})")
     print(f"  enabled:  {binding.enabled}")
@@ -95,17 +105,18 @@ def run_board_bind(
             if entry.stack != PM_HARNESS_PROFILE
         ]
 
-    with GitHubForgeProvider(dry_run=False) as forge:
-        from launchpad.github_client import GitHubClient
-
-        with GitHubClient(dry_run=False) as client:
+    with get_provider(provider)(dry_run=False) as forge:
+        with _forge_client(provider) as client:
             binding = enrich_board_binding(binding, client)
         board_id = ""
         if binding.number is not None:
-            from launchpad.github_ops import _project_meta
+            if provider == "gitlab":
+                board_id = str(binding.number)
+            else:
+                from launchpad.github_ops import _project_meta
 
-            with GitHubClient(dry_run=False) as client:
-                board_id = str(_project_meta(client, org, binding.number)["id"])
+                with _forge_client(provider) as client:
+                    board_id = str(_project_meta(client, org, binding.number)["id"])
         if not board_id:
             board_id = forge.ensure_project_board(org, binding.name)
 

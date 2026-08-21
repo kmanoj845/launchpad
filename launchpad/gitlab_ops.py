@@ -1,0 +1,375 @@
+"""High-level GitLab REST helpers used by the GitLab ForgeProvider.
+
+Mapping notes (see docs/multi-forge.md):
+  - GitHub org        -> GitLab top-level group (org)
+  - GitHub team       -> GitLab subgroup nested under org, members hold the role directly
+  - GitHub repo       -> GitLab project, created under the org group
+  - team -> repo grant -> "share project with group" (group_access on the subgroup)
+  - project board     -> group-level issue board (works because all projects share one group)
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from launchpad.gitlab_client import GitLabClient, GitLabError, _enc
+
+# GitLab access levels: https://docs.gitlab.com/ee/api/members.html#roles
+_ACCESS_LEVELS = {
+    "guest": 10,
+    "reporter": 20,
+    "pull": 20,
+    "developer": 30,
+    "push": 30,
+    "maintainer": 40,
+    "admin": 40,
+    "owner": 50,
+}
+
+
+def _access_level(permission: str) -> int:
+    level = _ACCESS_LEVELS.get(permission.lower())
+    if level is None:
+        raise ValueError(f"unknown GitLab permission: {permission!r}")
+    return level
+
+
+def _permission_name(access_level: int) -> str:
+    for name, level in _ACCESS_LEVELS.items():
+        if level == access_level and name in ("guest", "reporter", "developer", "maintainer", "owner"):
+            return name
+    return str(access_level)
+
+
+def group_by_path(client: GitLabClient, path: str) -> dict[str, Any] | None:
+    try:
+        return client.rest("GET", f"/groups/{_enc(path)}")
+    except GitLabError as exc:
+        if exc.status == 404:
+            return None
+        raise
+
+
+def project_by_path(client: GitLabClient, path: str) -> dict[str, Any] | None:
+    try:
+        return client.rest("GET", f"/projects/{_enc(path)}")
+    except GitLabError as exc:
+        if exc.status == 404:
+            return None
+        raise
+
+
+def ensure_team(
+    client: GitLabClient,
+    org: str,
+    name: str,
+    *,
+    description: str = "",
+    privacy: str = "closed",
+) -> None:
+    """Create a subgroup org/name if absent.  Idempotent."""
+    path = f"{org}/{name}"
+    if group_by_path(client, path):
+        print(f"Subgroup exists: {path}")
+        return
+    parent = group_by_path(client, org)
+    if not parent:
+        raise GitLabError(f"parent group not found: {org}")
+    print(f"[run] create subgroup: {path}")
+    client.rest(
+        "POST",
+        "/groups",
+        json_body={
+            "name": name,
+            "path": name,
+            "parent_id": parent["id"],
+            "description": description,
+            "visibility": "private" if privacy == "closed" else "public",
+        },
+    )
+
+
+def ensure_repo(
+    client: GitLabClient,
+    org: str,
+    name: str,
+    *,
+    description: str = "",
+    private: bool = True,
+) -> None:
+    """Create project org/name if absent.  Idempotent."""
+    path = f"{org}/{name}"
+    if project_by_path(client, path):
+        print(f"Project exists: {path}")
+        return
+    parent = group_by_path(client, org)
+    if not parent:
+        raise GitLabError(f"parent group not found: {org}")
+    print(f"[run] create project: {path}")
+    client.rest(
+        "POST",
+        "/projects",
+        json_body={
+            "name": name,
+            "path": name,
+            "namespace_id": parent["id"],
+            "description": description,
+            "visibility": "private" if private else "public",
+            # GitHub's ensure_repo passes auto_init=True for the same reason:
+            # a project with zero commits has no branches, so a later
+            # set_default_branch/protect call has nothing to point at.
+            "initialize_with_readme": True,
+        },
+    )
+
+
+def add_team_to_repo(
+    client: GitLabClient,
+    org: str,
+    repo: str,
+    team_slug: str,
+    permission: str = "push",
+) -> None:
+    """Share project org/repo with subgroup org/team_slug at the given access level."""
+    project = project_by_path(client, f"{org}/{repo}")
+    if not project:
+        raise GitLabError(f"project not found: {org}/{repo}")
+    team = group_by_path(client, f"{org}/{team_slug}")
+    if not team:
+        raise GitLabError(f"subgroup not found: {org}/{team_slug}")
+    access_level = _access_level(permission)
+    for shared in project.get("shared_with_groups") or []:
+        if shared.get("group_id") == team["id"]:
+            if shared.get("group_access_level") == access_level:
+                print(f"Share exists: {org}/{repo} <- {team_slug} ({permission})")
+                return
+            break
+    print(f"[run] share project {org}/{repo} with group {team_slug} ({permission})")
+    client.rest(
+        "POST",
+        f"/projects/{project['id']}/share",
+        json_body={"group_id": team["id"], "group_access": access_level},
+    )
+
+
+def team_repo_permission(
+    client: GitLabClient,
+    org: str,
+    repo: str,
+    team_slug: str,
+) -> str | None:
+    project = project_by_path(client, f"{org}/{repo}")
+    if not project:
+        return None
+    team = group_by_path(client, f"{org}/{team_slug}")
+    if not team:
+        return None
+    for shared in project.get("shared_with_groups") or []:
+        if shared.get("group_id") == team["id"]:
+            return _permission_name(shared.get("group_access_level", 0))
+    return None
+
+
+def get_label(
+    client: GitLabClient,
+    org: str,
+    repo: str,
+    name: str,
+) -> dict[str, Any] | None:
+    """Return one label or None when it does not exist.
+
+    Normalises 'color' to the GitHub-style hex without a leading '#' so
+    callers can compare across providers without branching.
+    """
+    project = project_by_path(client, f"{org}/{repo}")
+    if not project:
+        return None
+    labels = client.rest("GET", f"/projects/{project['id']}/labels", params={"per_page": 100})
+    if not isinstance(labels, list):
+        return None
+    for lb in labels:
+        if lb.get("name") == name:
+            lb = dict(lb)
+            lb["color"] = str(lb.get("color") or "").lstrip("#")
+            return lb
+    return None
+
+
+def ensure_label(
+    client: GitLabClient,
+    org: str,
+    repo: str,
+    name: str,
+    *,
+    color: str,
+    description: str = "",
+) -> None:
+    project = project_by_path(client, f"{org}/{repo}")
+    if not project:
+        raise GitLabError(f"project not found: {org}/{repo}")
+    pid = str(project["id"])
+    labels = client.rest("GET", f"/projects/{pid}/labels", params={"per_page": 100})
+    color_hex = color if color.startswith("#") else f"#{color}"
+    if isinstance(labels, list) and any(lb.get("name") == name for lb in labels):
+        print(f"Label exists: {org}/{repo}#{name}")
+        return
+    print(f"[run] create label: {org}/{repo}#{name} ({color_hex})")
+    client.rest(
+        "POST",
+        f"/projects/{pid}/labels",
+        json_body={"name": name, "color": color_hex, "description": description},
+    )
+
+
+def set_default_branch(client: GitLabClient, org: str, repo: str, branch: str) -> None:
+    project = project_by_path(client, f"{org}/{repo}")
+    if not project:
+        raise GitLabError(f"project not found: {org}/{repo}")
+    print(f"[run] default branch -> {branch}: {org}/{repo}")
+    client.rest("PUT", f"/projects/{project['id']}", json_body={"default_branch": branch})
+
+
+def branch_exists(client: GitLabClient, org: str, repo: str, branch: str) -> bool:
+    project = project_by_path(client, f"{org}/{repo}")
+    if not project:
+        return False
+    try:
+        client.rest(
+            "GET",
+            f"/projects/{project['id']}/repository/branches/{_enc(branch)}",
+        )
+        return True
+    except GitLabError:
+        return False
+
+
+def ensure_branch(
+    client: GitLabClient,
+    org: str,
+    repo: str,
+    branch: str,
+    *,
+    from_branch: str,
+) -> None:
+    if branch_exists(client, org, repo, branch):
+        print(f"Branch exists: {org}/{repo}@{branch}")
+        return
+    project = project_by_path(client, f"{org}/{repo}")
+    if not project:
+        raise GitLabError(f"project not found: {org}/{repo}")
+    print(f"[run] create branch {branch} from {from_branch} on {org}/{repo}")
+    client.rest(
+        "POST",
+        f"/projects/{project['id']}/repository/branches",
+        json_body={"branch": branch, "ref": from_branch},
+    )
+
+
+def update_branch_protection(
+    client: GitLabClient,
+    org: str,
+    repo: str,
+    branch: str,
+    *,
+    required_approvals: int = 1,
+    dismiss_stale: bool = True,
+) -> None:
+    project = project_by_path(client, f"{org}/{repo}")
+    if not project:
+        raise GitLabError(f"project not found: {org}/{repo}")
+    pid = str(project["id"])
+    print(f"[run] branch protection: {org}/{repo}@{branch} (approvals={required_approvals})")
+    try:
+        client.rest("DELETE", f"/projects/{pid}/protected_branches/{_enc(branch)}")
+    except GitLabError:
+        pass
+    # Parity with GitHub's update_branch_protection: no team/role-scoped
+    # push or merge restriction (GitHub sets restrictions=None) — the only
+    # real gate is the approval count below. Developer is GitLab's least
+    # restrictive non-public level, so this stays a same-permission MR flow.
+    client.rest(
+        "POST",
+        f"/projects/{pid}/protected_branches",
+        json_body={
+            "name": branch,
+            "push_access_level": 30,  # Developer
+            "merge_access_level": 30,  # Developer
+        },
+    )
+    try:
+        client.rest(
+            "POST",
+            f"/projects/{pid}/approval_rules",
+            json_body={
+                "name": "launchpad-required-approvals",
+                "approvals_required": required_approvals,
+                "reset_approvals_on_push": dismiss_stale,
+            },
+        )
+    except GitLabError as exc:
+        if exc.status == 404:
+            print(
+                f"  WARN: merge request approval rules aren't available on this GitLab "
+                f"tier (Premium/Ultimate only) — required_approvals={required_approvals} "
+                f"was NOT enforced for {org}/{repo}@{branch}"
+            )
+        else:
+            raise
+
+
+def find_group_board(client: GitLabClient, org: str, name: str) -> dict[str, Any] | None:
+    """Return {id, name} for the named group board, or the group's sole
+    default board when GitLab hasn't been asked to create one by that name.
+    Read-only — never creates a board.
+    """
+    group = group_by_path(client, org)
+    if not group:
+        return None
+    boards = client.rest("GET", f"/groups/{group['id']}/boards")
+    if not isinstance(boards, list) or not boards:
+        return None
+    for board in boards:
+        if board.get("name") == name:
+            return {"id": board["id"], "name": board["name"]}
+    return {"id": boards[0]["id"], "name": boards[0].get("name", name)}
+
+
+def ensure_group_board(client: GitLabClient, org: str, name: str) -> str:
+    """Get-or-create a group-level issue board; return its id, or "" when
+    none exists and one can't be created via the API.
+
+    All projects in the group appear on an existing board automatically —
+    no per-repo link needed. GitLab Free/Core does support one group board
+    (docs.gitlab.com/user/project/issue_board — multiple boards need
+    Premium+, but a single one is documented as Free-tier), created via the
+    web UI's "Create new board" action. On this instance,
+    POST /groups/:id/boards 404s even for that first board — whether that's
+    an API-specific gate distinct from the UI action, or an instance
+    config/license quirk, is unconfirmed. Either way, the practical fix is
+    the same: open the group's Issue Boards page once in the browser.
+    """
+    group = group_by_path(client, org)
+    if not group:
+        raise GitLabError(f"group not found: {org}")
+    gid = group["id"]
+    boards = client.rest("GET", f"/groups/{gid}/boards")
+    if isinstance(boards, list):
+        for board in boards:
+            if board.get("name") == name:
+                return str(board["id"])
+        if boards:
+            return str(boards[0]["id"])
+    try:
+        print(f"[run] create group board: {org} / {name!r}")
+        board = client.rest("POST", f"/groups/{gid}/boards", json_body={"name": name})
+        return str(board["id"])
+    except GitLabError as exc:
+        if exc.status == 404:
+            print(
+                f"  WARN: no group board on {org} and this API endpoint can't create one "
+                "(404) — GitLab Free does support one group board, but only via the web "
+                "UI's 'Create new board' action on this instance. Open the group's Issue "
+                "Boards page once in the browser, then re-run"
+            )
+            return ""
+        raise

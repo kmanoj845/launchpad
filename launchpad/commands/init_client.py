@@ -78,7 +78,9 @@ def _load_all_schemas(config_dir: Path) -> tuple[Any, Any, Any]:
     return prog, gov, cat
 
 
-def _patch_clients_yaml(slug: str, meta_path: Path, *, workspace: Path | None = None) -> None:
+def _patch_clients_yaml(
+    slug: str, meta_path: Path, *, workspace: Path | None = None, forge_provider: str = "github"
+) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     if CLIENTS_FILE.is_file():
         with CLIENTS_FILE.open(encoding="utf-8") as f:
@@ -104,13 +106,22 @@ def _patch_clients_yaml(slug: str, meta_path: Path, *, workspace: Path | None = 
         "id": slug,
         "path": str(meta_path),
         "workspace": ws_value,
-        "forge": "github",
+        "forge": forge_provider,
     }
     clients = [c for c in clients if not (isinstance(c, dict) and c.get("id") == slug)]
     clients.append(entry)
     data["clients"] = clients
     with CLIENTS_FILE.open("w", encoding="utf-8") as f:
         yaml.safe_dump(data, f, sort_keys=False, default_flow_style=False)
+
+
+def _remote_url(provider: str, org: str, repo_name: str) -> str:
+    if provider == "gitlab":
+        import os
+
+        host = os.environ.get("GITLAB_BASE_URL", "https://gitlab.com").rstrip("/")
+        return f"{host}/{org}/{repo_name}.git"
+    return f"https://github.com/{org}/{repo_name}.git"
 
 
 def _setup_local_repo(
@@ -120,6 +131,7 @@ def _setup_local_repo(
     default_branch: str,
     integration_branch: str,
     *,
+    forge_provider: str = "github",
     dry_run: bool,
 ) -> None:
     """Ensure repo_path is a local git clone of org/repo_name.
@@ -127,9 +139,9 @@ def _setup_local_repo(
     Three cases:
       A) repo_path already has .git/  → nothing to do (idempotent)
       B) repo_path is a plain dir     → git init, commit, set remote, push
-      C) repo_path does not exist     → git clone from GitHub
+      C) repo_path does not exist     → git clone from the forge
     """
-    remote_url = f"https://github.com/{org}/{repo_name}.git"
+    remote_url = _remote_url(forge_provider, org, repo_name)
 
     if (repo_path / ".git").is_dir():
         print(f"  ✔  local repo already exists: {repo_path}")
@@ -161,6 +173,23 @@ def _setup_local_repo(
                 ["git", "commit", "-m", "chore: initial config from launchpad onboard interview"],
                 repo_path,
             )
+            # The remote may already have an initial commit — ensure_repo asks
+            # both providers to auto-initialize new repos (GitHub auto_init,
+            # GitLab initialize_with_readme) so branch protection has a branch
+            # to attach to. Reconcile with that before pushing our own history.
+            fetch = _run(["git", "fetch", "origin", default_branch], repo_path)
+            if fetch.returncode == 0:
+                _run(
+                    [
+                        "git",
+                        "merge",
+                        f"origin/{default_branch}",
+                        "--allow-unrelated-histories",
+                        "-m",
+                        "chore: merge forge auto-init commit",
+                    ],
+                    repo_path,
+                )
             result = _run(["git", "push", "-u", "origin", default_branch], repo_path)
             if result.returncode != 0:
                 print(f"  WARN: git push failed: {result.stderr.strip()}")
@@ -238,7 +267,7 @@ def run_init_client(
     dr = dry_run or not apply
     ws = resolve_programme_workspace(client_id=client_id, config_dir=cdir)
 
-    from launchpad.forge.providers.github import GitHubForgeProvider
+    from launchpad.forge.providers import get_provider
 
     targets: list[str] = []
     if meta:
@@ -256,7 +285,7 @@ def run_init_client(
     default_branch = str(policy.get("default_branch", "main"))
     integration_branch = str(policy.get("integration_branch", "develop"))
 
-    with GitHubForgeProvider(dry_run=dr) as forge:
+    with get_provider(prog.forge_provider)(dry_run=dr) as forge:
         # Ensure project board (for all targets, use a shared board)
         board_id = ""
         if gov.project_board.get("enabled"):
@@ -324,7 +353,7 @@ def run_init_client(
     # 6. Re-ensure clients.yaml + local git setup (meta only)
     if meta:
         meta_path = ws / prog.meta_repo
-        _patch_clients_yaml(slug, meta_path, workspace=ws)
+        _patch_clients_yaml(slug, meta_path, workspace=ws, forge_provider=prog.forge_provider)
         if dr:
             print(f"  [dry-run] ensure clients.yaml entry: id={slug}")
         else:
@@ -337,6 +366,7 @@ def run_init_client(
             prog.meta_repo,
             default_branch,
             integration_branch,
+            forge_provider=prog.forge_provider,
             dry_run=dr,
         )
     else:
@@ -348,6 +378,7 @@ def run_init_client(
             repo_name,
             default_branch,
             integration_branch,
+            forge_provider=prog.forge_provider,
             dry_run=dr,
         )
 
@@ -371,7 +402,7 @@ def run_init_client(
                 "launchpad apply-harness --meta --apply",
                 "",
                 "Option B — scaffold from a cookiecutter template first:",
-                f"Edit config/scaffold-{org}.yaml",
+                f"Edit config/{sca_path.name if sca_path else f'scaffold-{slug}.yaml'}",
                 "Set meta.enabled: true, template, ref, context",
                 "launchpad apply-scaffold --meta --apply",
             ])

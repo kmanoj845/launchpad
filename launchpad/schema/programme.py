@@ -11,8 +11,7 @@ programme_slug  Lowercase registry id; derived from programme if omitted.
 org             GitHub organisation slug (exact spelling, e.g. "apex-common").
 meta_repo       Control-plane repo name (e.g. "kola-meta").
 forge           Forge configuration.
-  provider      "github" (only supported provider in v0.5.10).
-                "gitlab" is planned — rejected with a clear message if supplied.
+  provider      "github" or "gitlab".
 
 Local clone layout (workspace) lives in ~/.config/launchpad/clients.yaml —
 never in this shared file.
@@ -29,8 +28,7 @@ import yaml
 from launchpad.schema.errors import SchemaError
 
 _SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
-_SUPPORTED_PROVIDERS = {"github"}
-_PLANNED_PROVIDERS = {"gitlab"}
+_SUPPORTED_PROVIDERS = {"github", "gitlab"}
 
 API_VERSION = "launchpad/v1"
 KIND = "Programme"
@@ -104,17 +102,11 @@ class ProgrammeSchema:
         if not isinstance(forge, dict):
             raise SchemaError("programme.yaml 'forge' must be a mapping", path=p)
         provider = str(forge.get("provider") or "github").strip().lower()
-        if provider in _PLANNED_PROVIDERS:
-            raise SchemaError(
-                f"forge.provider '{provider}' is not yet supported in v0.5.10",
-                path=p,
-                hint="Only 'github' is supported. GitLab is a planned provider in a future release.",
-            )
         if provider not in _SUPPORTED_PROVIDERS:
             raise SchemaError(
                 f"Unknown forge.provider '{provider}'",
                 path=p,
-                hint=f"Supported: {sorted(_SUPPORTED_PROVIDERS)}. Planned: {sorted(_PLANNED_PROVIDERS)}",
+                hint=f"Supported: {sorted(_SUPPORTED_PROVIDERS)}",
             )
         self.forge_provider = provider
 

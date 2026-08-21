@@ -451,8 +451,6 @@ def _harness_materialized_ok(repo_path: Path, profile_name: str, profile: Any) -
 
 
 def _forge_templates_ok(repo_path: Path, *, is_meta: bool, provider: str = "github") -> bool:
-    if provider != "github":
-        return True
     try:
         entries = get_layout(provider, is_meta=is_meta)
     except (NotImplementedError, ValueError):
@@ -469,9 +467,7 @@ def _forge_templates_stale(
     provider: str = "github",
 ) -> bool:
     """True when on-disk forge templates differ from kit + governance render."""
-    if provider != "github" or not forge_templates_present(
-        repo_path, get_layout(provider, is_meta=is_meta)
-    ):
+    if not forge_templates_present(repo_path, get_layout(provider, is_meta=is_meta)):
         return False
     context = build_render_context(gov, prog)
     for entry in get_layout(provider, is_meta=is_meta):
@@ -544,6 +540,8 @@ def _print_delivery_gates_check(
     delivery_roles: dict[str, str],
     org: str,
     repo: str,
+    *,
+    forge_provider: str = "github",
 ) -> bool:
     """Print contract label and review-role readiness. Returns drift."""
     submodule_root = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
@@ -556,12 +554,21 @@ def _print_delivery_gates_check(
     if not labels and not review_roles:
         return False
 
+    if forge_provider == "gitlab":
+        from launchpad import gitlab_ops as ops
+        from launchpad.gitlab_client import GitLabClient as _Client
+        from launchpad.gitlab_client import GitLabError as _Error
+    else:
+        ops = github_ops
+        _Client = GitHubClient
+        _Error = GitHubError
+
     _section("Delivery gates")
     drift = False
     try:
-        with GitHubClient(dry_run=False) as client:
+        with _Client(dry_run=False) as client:
             for expected in labels:
-                actual = github_ops.get_label(client, org, repo, expected["name"])
+                actual = ops.get_label(client, org, repo, expected["name"])
                 if actual is None:
                     print(f"  [✗] label missing: {expected['name']}")
                     drift = True
@@ -578,13 +585,13 @@ def _print_delivery_gates_check(
                     print(f"  [✗] {gate}: no team mapped for role {role!r}")
                     drift = True
                     continue
-                permission = github_ops.team_repo_permission(client, org, repo, team)
+                permission = ops.team_repo_permission(client, org, repo, team)
                 if permission is None:
                     print(f"  [✗] {gate}: {role} → {team} has no repository access")
                     drift = True
                     continue
                 print(f"  [✔] {gate}: {role} → {team}  (permission: {permission})")
-    except GitHubError as exc:
+    except _Error as exc:
         print(f"  [?] gate check unavailable: {exc}")
     return drift
 
@@ -644,6 +651,7 @@ def _run_status(
             print(f"ERROR: {exc}", file=sys.stderr)
             report.error = str(exc)
             return report.finish(1)
+    forge_provider = prog.forge_provider if prog else "github"
 
     gov_path = _find_config(cdir, "governance-*.yaml")
     if gov_path:
@@ -708,7 +716,7 @@ def _run_status(
     board_neutral = True
     board_ok = False
     if gov and gov.project_board:
-        binding = resolve_board_binding(org, gov.project_board)
+        binding = resolve_board_binding(org, gov.project_board, provider=forge_provider)
         if binding.configured:
             board_neutral = False
             board_ok = bool(binding.url or binding.number is not None)
@@ -798,15 +806,11 @@ def _run_status(
         print(f"  [{_mark(harness_ok)}] Harness                   ({harness_detail})")
 
     # Forge contributor templates (issue forms + PR template)
-    forge_provider = prog.forge_provider if prog else "github"
     forge_ok = False
     forge_stale = False
     forge_detail = ""
     if not clone_ok:
         forge_detail = "clone required first"
-    elif forge_provider == "gitlab":
-        forge_detail = "gitlab layout not yet supported (planned v0.6)"
-        forge_ok = True
     else:
         is_meta_repo = meta
         forge_ok = _forge_templates_ok(repo_path, is_meta=is_meta_repo, provider=forge_provider)
@@ -827,8 +831,6 @@ def _run_status(
 
     if not clone_ok:
         print(f"  [{_mark(None)}] Forge templates           ({forge_detail})")
-    elif forge_provider == "gitlab":
-        print(f"  [{_mark(None, neutral=True)}] Forge templates           ({forge_detail})")
     else:
         mark_ok = forge_ok and not forge_stale
         print(f"  [{_mark(mark_ok)}] Forge templates           ({forge_detail})")
@@ -849,6 +851,7 @@ def _run_status(
                 h.delivery_roles,
                 org,
                 target,
+                forge_provider=forge_provider,
             ):
                 drift_detected = True
                 gate_drift = True
@@ -893,7 +896,7 @@ def _run_status(
         next_cmd = f"launchpad {client_prefix}apply-scaffold {flag} --apply --force"
     elif not harness_neutral and not harness_ok and clone_ok:
         next_cmd = f"launchpad {client_prefix}apply-harness {flag} --apply"
-    elif clone_ok and forge_provider == "github" and (not forge_ok or forge_stale):
+    elif clone_ok and (not forge_ok or forge_stale):
         force = " --force" if forge_stale else ""
         next_cmd = f"launchpad {client_prefix}apply-forge-templates {flag} --apply{force}"
     elif gate_drift:
@@ -911,7 +914,7 @@ def _run_status(
         or not clone_ok
         or sca_pending
         or (not harness_neutral and not harness_ok and clone_ok)
-        or (clone_ok and forge_provider == "github" and (not forge_ok or forge_stale))
+        or (clone_ok and (not forge_ok or forge_stale))
         or drift_detected
     )
     report.add_check("governance", gov_ok, stack_label)
