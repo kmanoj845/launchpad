@@ -1,7 +1,7 @@
 """CLI entry point for launchpad.
 
 Public commands:
-  onboard interview   4-question setup → writes 5 config YAMLs locally
+  onboard interview   guided setup → writes 5 config YAMLs locally
   add-repo            Declare a new app repo in governance + service-catalog config (no forge calls)
   init-client         Day-1 / Day-N forge setup (teams, repos, gitflow, board)
   apply-scaffold      Cookiecutter scaffold from scaffold-<org>.yaml

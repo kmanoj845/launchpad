@@ -1,10 +1,11 @@
 """Greenfield onboard interview — day-1 meta config from operator answers.
 
 Flow:
-  1. Programme name / slug / GitHub org / workspace
+  1. Programme name / slug / forge provider (github or gitlab) / org or
+     group path / GitLab base URL (self-hosted only) / workspace
   2. PM + PE team slugs (defaults: pm-team / pe-team) — written into YAML SSOT
   3. Creates <workspace>/<slug>-meta/config/ with all 5 YAML files
-  4. Patches ~/.config/launchpad/clients.yaml with path + workspace
+  4. Patches ~/.config/launchpad/clients.yaml with path + workspace + forge
   5. Writes env.d/<slug>.env stub; prints NEXT
 
 Team names and skills ref are not kit hard locks: teams come from answers;
@@ -77,10 +78,33 @@ def _derive_slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
+def _ask_provider(
+    *, input_fn: Callable[[str], str] | None = None, out: TextIO = sys.stdout
+) -> str:
+    reader = input_fn or input
+    while True:
+        value = reader("  Forge provider  (github/gitlab) [github]: ").strip().lower() or "github"
+        if value in ("github", "gitlab"):
+            return value
+        out.write("    Must be 'github' or 'gitlab'\n")
+
+
+def _filename_slug(org: str) -> str:
+    """Filesystem-safe suffix for config filenames.
+
+    GitHub org slugs never contain '/'; GitLab group paths often do
+    (nested groups, e.g. 'mbl/cai/sdd-test') and can't be used directly
+    in a filename.
+    """
+    return org.replace("/", "-")
+
+
 # ─── 5-YAML renderer ────────────────────────────────────────────────────────
 
 
-def _render_programme(slug: str, programme: str, org: str, meta_repo: str) -> str:
+def _render_programme(
+    slug: str, programme: str, org: str, meta_repo: str, *, provider: str = "github"
+) -> str:
     return f"""\
 apiVersion: launchpad/v1
 kind: Programme
@@ -89,7 +113,7 @@ programme_slug: {slug}
 org: {org}
 meta_repo: {meta_repo}
 forge:
-  provider: github
+  provider: {provider}
 """
 
 
@@ -269,7 +293,20 @@ repos: {{}}
 """
 
 
-def _render_catalog(org: str, meta_repo: str, *, pm_team: str, pe_team: str) -> str:
+def _render_catalog(
+    org: str,
+    meta_repo: str,
+    *,
+    pm_team: str,
+    pe_team: str,
+    provider: str = "github",
+    base_url: str = "",
+) -> str:
+    if provider == "gitlab":
+        host = (base_url or "https://gitlab.com").rstrip("/")
+        repo_url = f"{host}/{org}/{meta_repo}"
+    else:
+        repo_url = f"https://github.com/{org}/{meta_repo}"
     return f"""\
 apiVersion: launchpad/v1
 kind: ServiceCatalog
@@ -286,7 +323,7 @@ services:
     status: live
     teams: [{pm_team}, {pe_team}]
     links:
-      repo: https://github.com/{org}/{meta_repo}
+      repo: {repo_url}
 
   # ─── Day-N examples (uncomment when the repo is live) ───────────────────
   #
@@ -307,7 +344,9 @@ services:
 # ─── Registry helpers ────────────────────────────────────────────────────────
 
 
-def _patch_clients_yaml(slug: str, meta_path: Path, *, workspace: Path) -> None:
+def _patch_clients_yaml(
+    slug: str, meta_path: Path, *, workspace: Path, provider: str = "github"
+) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     if CLIENTS_FILE.is_file():
         with CLIENTS_FILE.open(encoding="utf-8") as f:
@@ -324,7 +363,7 @@ def _patch_clients_yaml(slug: str, meta_path: Path, *, workspace: Path) -> None:
         "id": slug,
         "path": str(meta_path),
         "workspace": str(workspace),
-        "forge": "github",
+        "forge": provider,
     }
     clients = [c for c in clients if not (isinstance(c, dict) and c.get("id") == slug)]
     clients.append(entry)
@@ -334,26 +373,49 @@ def _patch_clients_yaml(slug: str, meta_path: Path, *, workspace: Path) -> None:
         yaml.safe_dump(data, f, sort_keys=False, default_flow_style=False)
 
 
-def _write_env_stub(slug: str, org: str, meta_path: Path) -> Path:
+def _write_env_stub(
+    slug: str, org: str, meta_path: Path, *, provider: str = "github", base_url: str = ""
+) -> Path:
     ENV_D_DIR.mkdir(parents=True, exist_ok=True)
     path = ENV_D_DIR / f"{slug}.env"
     if path.is_file():
         return path
-    path.write_text(
-        f"# {slug} factory secrets\n"
-        f"# ─────────────────────────────────────────────────────────────────\n"
-        f"# 1. Create a GitHub PAT with these scopes:\n"
-        f"#      repo, admin:org, project, delete_repo\n"
-        f"#    (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained)\n"
-        f"# 2. Paste the token below (replace github_pat_REPLACE_ME)\n"
-        f"# 3. Save, then run:  chmod 600 {path}\n"
-        f"# ─────────────────────────────────────────────────────────────────\n"
-        f"GITHUB_TOKEN=github_pat_REPLACE_ME\n"
-        f"\n"
-        f"# GitHub org:  {org}\n"
-        f"# Meta repo:   https://github.com/{org}/{slug}-meta\n",
-        encoding="utf-8",
-    )
+    if provider == "gitlab":
+        host = (base_url or "https://gitlab.com").rstrip("/")
+        base_url_line = "" if not base_url or base_url.rstrip("/") == "https://gitlab.com" else (
+            f"GITLAB_BASE_URL={base_url.rstrip('/')}\n"
+        )
+        path.write_text(
+            f"# {slug} factory secrets\n"
+            f"# ─────────────────────────────────────────────────────────────────\n"
+            f"# 1. Create a GitLab personal access token with scope: api\n"
+            f"#    ({host} → Edit profile → Access Tokens)\n"
+            f"# 2. Paste the token below (replace glpat_REPLACE_ME)\n"
+            f"# 3. Save, then run:  chmod 600 {path}\n"
+            f"# ─────────────────────────────────────────────────────────────────\n"
+            f"GITLAB_TOKEN=glpat_REPLACE_ME\n"
+            f"{base_url_line}"
+            f"\n"
+            f"# GitLab group: {org}\n"
+            f"# Meta repo:    {host}/{org}/{slug}-meta\n",
+            encoding="utf-8",
+        )
+    else:
+        path.write_text(
+            f"# {slug} factory secrets\n"
+            f"# ─────────────────────────────────────────────────────────────────\n"
+            f"# 1. Create a GitHub PAT with these scopes:\n"
+            f"#      repo, admin:org, project, delete_repo\n"
+            f"#    (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained)\n"
+            f"# 2. Paste the token below (replace github_pat_REPLACE_ME)\n"
+            f"# 3. Save, then run:  chmod 600 {path}\n"
+            f"# ─────────────────────────────────────────────────────────────────\n"
+            f"GITHUB_TOKEN=github_pat_REPLACE_ME\n"
+            f"\n"
+            f"# GitHub org:  {org}\n"
+            f"# Meta repo:   https://github.com/{org}/{slug}-meta\n",
+            encoding="utf-8",
+        )
     path.chmod(0o600)
     return path
 
@@ -374,7 +436,7 @@ def run_interview(
     out.write("\n")
     out.write("Day 1 sets up your meta programme locally.\n")
     out.write("Team slugs you enter are written into governance/harness YAML;\n")
-    out.write("init-client creates those GitHub teams from the YAML.\n\n")
+    out.write("init-client creates those forge teams from the YAML.\n\n")
 
     programme = _ask("Programme name  (e.g. KOLA)", input_fn=input_fn, out=out)
 
@@ -387,9 +449,22 @@ def run_interview(
         out=out,
     )
 
-    out.write("\n  GitHub org — the exact organisation slug on GitHub.\n")
-    out.write("  Example: apex-common, acme-corp, my-startup\n")
-    org = _ask("GitHub org", input_fn=input_fn, out=out)
+    provider = _ask_provider(input_fn=input_fn, out=out)
+
+    base_url = ""
+    if provider == "gitlab":
+        out.write("\n  GitLab group — the exact group/subgroup path on GitLab.\n")
+        out.write("  Example: apex-common, my-org/platform\n")
+        org = _ask("GitLab group", input_fn=input_fn, out=out)
+        out.write("\n  GitLab instance — leave default for gitlab.com, or enter your\n")
+        out.write("  self-hosted URL.\n")
+        base_url = _ask(
+            "GitLab base URL", "https://gitlab.com", required=False, input_fn=input_fn, out=out
+        )
+    else:
+        out.write("\n  GitHub org — the exact organisation slug on GitHub.\n")
+        out.write("  Example: apex-common, acme-corp, my-startup\n")
+        org = _ask("GitHub org", input_fn=input_fn, out=out)
 
     default_ws = str(Path("~/Workspace").expanduser())
     out.write("\n  Parent directory where your meta repo will live.\n")
@@ -418,6 +493,7 @@ def run_interview(
     out.write("─" * 50 + "\n")
     out.write(f"  programme:       {programme}\n")
     out.write(f"  slug:            {slug}\n")
+    out.write(f"  forge:           {provider}" + (f"  ({base_url})" if base_url else "") + "\n")
     out.write(f"  org:             {org}\n")
     out.write(f"  meta repo:       {meta_repo}\n")
     out.write(f"  pm team:         {pm_team}\n")
@@ -429,15 +505,16 @@ def run_interview(
 
     config_dir.mkdir(parents=True, exist_ok=True)
 
+    file_slug = _filename_slug(org)
     files: dict[str, str] = {
-        "programme.yaml": _render_programme(slug, programme, org, meta_repo),
-        f"governance-{org}.yaml": _render_governance(
+        "programme.yaml": _render_programme(slug, programme, org, meta_repo, provider=provider),
+        f"governance-{file_slug}.yaml": _render_governance(
             org, meta_repo, pm_team=pm_team, pe_team=pe_team
         ),
-        f"harness-{org}.yaml": _render_harness(org, pe_team=pe_team),
-        f"scaffold-{org}.yaml": _render_scaffold(org),
-        f"service-catalog-{org}.yaml": _render_catalog(
-            org, meta_repo, pm_team=pm_team, pe_team=pe_team
+        f"harness-{file_slug}.yaml": _render_harness(org, pe_team=pe_team),
+        f"scaffold-{file_slug}.yaml": _render_scaffold(org),
+        f"service-catalog-{file_slug}.yaml": _render_catalog(
+            org, meta_repo, pm_team=pm_team, pe_team=pe_team, provider=provider, base_url=base_url
         ),
     }
 
@@ -449,26 +526,35 @@ def run_interview(
         else:
             out.write(f"  –  {fpath.relative_to(meta_path)}  (already exists, skipped)\n")
 
-    _patch_clients_yaml(slug, meta_path, workspace=workspace_path)
+    _patch_clients_yaml(slug, meta_path, workspace=workspace_path, provider=provider)
     out.write(f"\n  ✔  ~/.config/launchpad/clients.yaml  (id: {slug})\n")
     out.write(f"       path:      {meta_path}\n")
     out.write(f"       workspace: {workspace_path}\n")
 
-    env_path = _write_env_stub(slug, org, meta_path)
+    env_path = _write_env_stub(slug, org, meta_path, provider=provider, base_url=base_url)
     out.write(f"  ✔  {env_path}  (PAT stub)\n")
 
     env_display = shorten_path(env_path)
     out.write("\n")
-    out.write(
-        format_next_box([
+    if provider == "gitlab":
+        next_steps = [
+            f"1. Open: {env_display}",
+            "Replace glpat_REPLACE_ME with your GitLab PAT",
+            "Scope: api",
+            f"2. chmod 600 {env_display}",
+        ]
+    else:
+        next_steps = [
             f"1. Open: {env_display}",
             "Replace github_pat_REPLACE_ME with your GitHub PAT",
             "Scopes: repo, admin:org, project",
             f"2. chmod 600 {env_display}",
-            f"3. launchpad --client {slug} doctor",
-            f"4. launchpad --client {slug} init-client --meta --apply",
-            f"5. launchpad --client {slug} apply-harness --meta --apply",
-            f"6. launchpad --client {slug} apply-gates --meta --apply",
-        ])
-    )
+        ]
+    next_steps += [
+        f"3. launchpad --client {slug} doctor",
+        f"4. launchpad --client {slug} init-client --meta --apply",
+        f"5. launchpad --client {slug} apply-harness --meta --apply",
+        f"6. launchpad --client {slug} apply-gates --meta --apply",
+    ]
+    out.write(format_next_box(next_steps))
     out.write("\n")

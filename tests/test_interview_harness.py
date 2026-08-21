@@ -53,22 +53,7 @@ def test_render_catalog_teams() -> None:
     assert raw["services"]["acme-meta"]["teams"] == ["product-owners", "platform-eng"]
 
 
-def test_run_interview_writes_parameterized_yaml(tmp_path, monkeypatch) -> None:
-    answers = iter(
-        [
-            "Demo",  # programme
-            "demo",  # slug
-            "demo-org",  # org
-            str(tmp_path / "ws"),  # workspace
-            "product-owners",  # pm
-            "platform-eng",  # pe
-        ]
-    )
-    out = StringIO()
-
-    def fake_input(prompt: str) -> str:
-        return next(answers)
-
+def _patch_registry(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         "launchpad.onboarding.interview.CLIENTS_FILE",
         tmp_path / "clients.yaml",
@@ -82,6 +67,26 @@ def test_run_interview_writes_parameterized_yaml(tmp_path, monkeypatch) -> None:
         tmp_path / "env.d",
     )
 
+
+def test_run_interview_writes_parameterized_yaml(tmp_path, monkeypatch) -> None:
+    answers = iter(
+        [
+            "Demo",  # programme
+            "demo",  # slug
+            "github",  # forge provider
+            "demo-org",  # org
+            str(tmp_path / "ws"),  # workspace
+            "product-owners",  # pm
+            "platform-eng",  # pe
+        ]
+    )
+    out = StringIO()
+
+    def fake_input(prompt: str) -> str:
+        return next(answers)
+
+    _patch_registry(monkeypatch, tmp_path)
+
     run_interview(input_fn=fake_input, out=out)
 
     harness = yaml.safe_load(
@@ -93,6 +98,81 @@ def test_run_interview_writes_parameterized_yaml(tmp_path, monkeypatch) -> None:
     assert harness["delivery_roles"]["engineering-gate"] == "platform-eng"
     assert harness["profiles"]["meta-pm"]["skills"][0]["ref"] == "latest"
     assert {t["name"] for t in gov["teams"]} == {"product-owners", "platform-eng"}
+
+    prog = yaml.safe_load(
+        (tmp_path / "ws" / "demo-meta" / "config" / "programme.yaml").read_text()
+    )
+    assert prog["forge"]["provider"] == "github"
+    env_text = (tmp_path / "env.d" / "demo.env").read_text()
+    assert "GITHUB_TOKEN=github_pat_REPLACE_ME" in env_text
+
+
+def test_run_interview_gitlab_provider(tmp_path, monkeypatch) -> None:
+    answers = iter(
+        [
+            "Demo",  # programme
+            "demo",  # slug
+            "gitlab",  # forge provider
+            "mbl/cai/demo",  # gitlab group (nested, contains '/')
+            "https://git.example.com",  # self-hosted base url
+            str(tmp_path / "ws"),  # workspace
+            "product-owners",  # pm
+            "platform-eng",  # pe
+        ]
+    )
+    out = StringIO()
+
+    def fake_input(prompt: str) -> str:
+        return next(answers)
+
+    _patch_registry(monkeypatch, tmp_path)
+
+    run_interview(input_fn=fake_input, out=out)
+
+    config_dir = tmp_path / "ws" / "demo-meta" / "config"
+    # org contains '/' — filenames must be sanitized, not literally 'governance-mbl/cai/demo.yaml'
+    assert (config_dir / "governance-mbl-cai-demo.yaml").is_file()
+    assert not (config_dir / "mbl").exists()
+
+    prog = yaml.safe_load((config_dir / "programme.yaml").read_text())
+    assert prog["forge"]["provider"] == "gitlab"
+    assert prog["org"] == "mbl/cai/demo"
+
+    catalog = yaml.safe_load((config_dir / "service-catalog-mbl-cai-demo.yaml").read_text())
+    repo_link = catalog["services"]["demo-meta"]["links"]["repo"]
+    assert repo_link == "https://git.example.com/mbl/cai/demo/demo-meta"
+
+    clients = yaml.safe_load((tmp_path / "clients.yaml").read_text())
+    assert clients["clients"][0]["forge"] == "gitlab"
+
+    env_text = (tmp_path / "env.d" / "demo.env").read_text()
+    assert "GITLAB_TOKEN=glpat_REPLACE_ME" in env_text
+    assert "GITLAB_BASE_URL=https://git.example.com" in env_text
+
+
+def test_run_interview_gitlab_default_host_omits_base_url_env(tmp_path, monkeypatch) -> None:
+    answers = iter(
+        [
+            "Demo",
+            "demo",
+            "gitlab",
+            "acme",
+            "",  # accept default gitlab.com
+            str(tmp_path / "ws"),
+            "product-owners",
+            "platform-eng",
+        ]
+    )
+    out = StringIO()
+
+    def fake_input(prompt: str) -> str:
+        return next(answers)
+
+    _patch_registry(monkeypatch, tmp_path)
+    run_interview(input_fn=fake_input, out=out)
+
+    env_text = (tmp_path / "env.d" / "demo.env").read_text()
+    assert "GITLAB_BASE_URL" not in env_text
 
 
 def test_resolve_skills_ref_passthrough() -> None:
