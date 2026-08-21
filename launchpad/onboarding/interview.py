@@ -453,14 +453,20 @@ def run_interview(
 
     base_url = ""
     if provider == "gitlab":
-        out.write("\n  GitLab group — the exact group/subgroup path on GitLab.\n")
-        out.write("  Example: apex-common, my-org/platform\n")
-        org = _ask("GitLab group", input_fn=input_fn, out=out)
-        out.write("\n  GitLab instance — leave default for gitlab.com, or enter your\n")
-        out.write("  self-hosted URL.\n")
+        out.write("\n  GitLab group — just the group/subgroup PATH, not a URL.\n")
+        out.write("  No https:// prefix, no instance host — that's asked next.\n")
+        out.write("  Example: apex-common          (top-level group)\n")
+        out.write("       or: my-org/platform       (subgroup — supports nesting)\n")
+        org = _ask("GitLab group path", input_fn=input_fn, out=out)
+        out.write(
+            "\n  GitLab instance — the root URL of your GitLab install (not the group's URL).\n"
+        )
+        out.write("  Leave blank for gitlab.com's own cloud service.\n")
+        out.write("  Self-hosted example: https://git.mycompany.com\n")
         base_url = _ask(
             "GitLab base URL", "https://gitlab.com", required=False, input_fn=input_fn, out=out
         )
+        out.write(f"\n  → Repos will live under: {base_url.rstrip('/')}/{org}/<repo>\n")
     else:
         out.write("\n  GitHub org — the exact organisation slug on GitHub.\n")
         out.write("  Example: apex-common, acme-corp, my-startup\n")
