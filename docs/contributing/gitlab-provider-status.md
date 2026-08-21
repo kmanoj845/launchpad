@@ -28,6 +28,21 @@ Branch: `feat/gitlab-provider`
   and `tests/test_apply_forge_templates.py`. Full suite green (163 passed)
   throughout, verified via an isolated venv that never touched the real
   pipx-installed `launchpad`.
+- `add-repo` command (`launchpad/commands/add_repo.py`) — config-only,
+  declares a new app repo in governance + service-catalog YAML (prompts for
+  stack/teams, validated against what's already declared) so repos no
+  longer need hand-editing the YAML. No forge calls; `init-client --repo
+  <name> --apply` is still the actual creation step. 7 new tests.
+- `onboard interview` now asks for the forge provider (github/gitlab) and,
+  for gitlab, the group path + optional self-hosted base URL — previously
+  hardcoded to GitHub with no way to onboard a GitLab programme without
+  hand-editing `programme.yaml` afterward. This also fixed a real bug the
+  question exposed: config filenames were built as `f"governance-{org}.yaml"`
+  using `org` verbatim, which breaks for GitLab's slash-containing nested-group
+  paths (would try to create subdirectories). Filenames now use a sanitized
+  `org.replace("/", "-")` suffix; the real `org` value is unaffected inside
+  each file's content. 2 new tests (self-hosted URL, default-host omits
+  `GITLAB_BASE_URL` from the env stub).
 
 ## Verified against a real GitLab instance (2026-08-21)
 
