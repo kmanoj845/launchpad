@@ -558,9 +558,10 @@ def run_interview(
         ]
     next_steps += [
         f"3. launchpad --client {slug} doctor",
-        f"4. launchpad --client {slug} init-client --meta --apply",
-        f"5. launchpad --client {slug} apply-harness --meta --apply",
-        f"6. launchpad --client {slug} apply-gates --meta --apply",
+        f"4. launchpad --client {slug} init-client --meta --dry-run  (preview)",
+        f"5. launchpad --client {slug} init-client --meta --apply",
+        f"6. launchpad --client {slug} apply-harness --meta --apply",
+        f"7. launchpad --client {slug} apply-gates --meta --apply",
     ]
     out.write(format_next_box(next_steps))
     out.write("\n")

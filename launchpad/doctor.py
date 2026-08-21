@@ -115,9 +115,10 @@ def run(*, verbose: bool = False) -> int:
                 harness = load_harness(harness_matches[0])
                 if harness.delivery_contract:
                     print(f"delivery_contract: {harness.delivery_contract}")
+                    forge_label = "GitLab" if forge_provider == "gitlab" else "GitHub"
                     print(
                         "  Tip: run `launchpad status --meta` to verify the "
-                        "pinned prayog-skills contract and GitHub freshness"
+                        f"pinned prayog-skills contract and {forge_label} freshness"
                     )
                 else:
                     print(
