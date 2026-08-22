@@ -59,14 +59,20 @@ skills bundle all ✔).
 ### Bugs found and fixed during this test
 
 1. **Group-level issue board creation 404s via this API endpoint on this
-   instance.** Correction: GitLab docs confirm Free/Core *does* support one
-   group board (only multiple boards need Premium+) — created via the web
-   UI's "Create new board" action. Whether the `POST /groups/:id/boards`
-   404 we hit is an API-specific gate distinct from the UI action, or an
-   instance config/license quirk, is unconfirmed — but the practical fix is
-   the same either way. `ensure_group_board` now catches the 404 and returns
-   `""` with a warning instead of crashing `init-client`; callers already
-   treat falsy `board_id` as "skip linking."
+   instance.** Confirmed by direct testing (2026-08-22): `POST
+   /groups/:id/boards` 404s unconditionally on Free/Core — reproduced on a
+   throwaway subgroup, with and without a project inside it, polled 30s
+   with no board ever appearing via the API. The default board *does*
+   eventually show up once someone opens the group's Issue Boards page in
+   a browser — GitLab appears to lazily provision it on that page load
+   alone (its name comes back as GitLab's default, `"Development"`, not
+   whatever name was requested), no explicit "Create new board" click
+   confirmed necessary. `instance_tier()` (queries `GET /metadata`'s
+   `enterprise` flag) now distinguishes this confirmed Free-tier gate from
+   an unexplained 404 on a paid instance in the warning text.
+   `ensure_group_board` catches the 404 and returns `""` with this warning
+   instead of crashing `init-client`; callers already treat falsy
+   `board_id` as "skip linking."
 2. **Merge request approval rules also 404 on Free/Core tier** (Premium+
    only). `update_branch_protection` now catches this and warns instead of
    aborting branch protection entirely.

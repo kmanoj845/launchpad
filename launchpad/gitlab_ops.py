@@ -358,11 +358,16 @@ def ensure_group_board(client: GitLabClient, org: str, name: str) -> str:
     All projects in the group appear on an existing board automatically —
     no per-repo link needed. GitLab Free/Core supports one group board
     (docs.gitlab.com/user/project/issue_board — *additional* boards need
-    Premium+), created via the web UI's "Create new board" action.
-    POST /groups/:id/boards can still 404 for that first board on some
-    instances; ``instance_tier`` distinguishes a genuine Free-tier gate
-    from an unexplained failure on a paid instance so the warning below
-    doesn't have to hedge.
+    Premium+), but POST /groups/:id/boards 404s unconditionally on Free/Core
+    — confirmed by direct testing (fresh subgroup, with and without a
+    project inside, polled 30s: never appears via the API). The default
+    board *does* eventually show up once someone opens the group's Issue
+    Boards page in a browser — GitLab appears to lazily provision it on
+    that page load, no explicit "Create new board" click required (its
+    name comes back as GitLab's own default, "Development", not whatever
+    name we asked to create). ``instance_tier`` distinguishes this
+    confirmed Free-tier gate from an unexplained failure on a paid
+    instance so the warning below doesn't have to hedge on that part.
     """
     group = group_by_path(client, org)
     if not group:
@@ -384,22 +389,27 @@ def ensure_group_board(client: GitLabClient, org: str, name: str) -> str:
             tier = instance_tier(client)
             if tier == "free":
                 reason = (
-                    "confirmed Free/Core tier — GitLab Free only exposes board "
-                    "creation via the web UI's 'Create new board' action, not this "
-                    "API endpoint"
+                    "confirmed Free/Core tier — this API endpoint can't create the "
+                    "group's board. Open the group's Issue Boards page once in a "
+                    "browser and re-run: GitLab provisions its default board on "
+                    "that page load, no explicit 'Create new board' click needed"
                 )
             elif tier == "premium_or_higher":
                 reason = (
                     "this instance reports a paid license, so this 404 is NOT the "
                     "usual Free-tier gate — likely a permissions or instance-config "
-                    "issue worth investigating separately"
+                    "issue worth investigating separately. Open the group's Issue "
+                    "Boards page once in a browser and re-run as a workaround"
                 )
             else:
-                reason = "could not determine this instance's license tier"
+                reason = (
+                    "could not determine this instance's license tier. Open the "
+                    "group's Issue Boards page once in a browser and re-run as a "
+                    "workaround"
+                )
             print(
                 f"  WARN: no group board on {org} and this API endpoint can't create "
-                f"one (404) — {reason}. Open the group's Issue Boards page once in the "
-                "browser, then re-run"
+                f"one (404) — {reason}"
             )
             return ""
         raise
