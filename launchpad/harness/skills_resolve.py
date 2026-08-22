@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from launchpad.harness.paths import HARNESS_PROFILE_REL, PM_HARNESS_PROFILE
+from launchpad.harness.submodules import run_git
 from launchpad.schema.harness import HarnessProfile
 
 _SKILL_LIST_KEYS = {
@@ -130,6 +131,47 @@ def parse_forge_skill_names(profile_path: Path) -> list[str]:
     return _parse_skill_list_block(profile_path.read_text(encoding="utf-8"), FORGE_SKILLS_KEY)
 
 
+def _current_pinned_ref(submodule_root: Path) -> str:
+    """Best-effort tag name for the submodule's checked-out commit."""
+    result = run_git(["git", "describe", "--tags", "--exact-match", "HEAD"], cwd=submodule_root)
+    return result.stdout.strip() if result.returncode == 0 else "the pinned ref"
+
+
+def _newer_ref_with_forge_skills(
+    submodule_root: Path, harness_profile_name: str, current_ref: str
+) -> str | None:
+    """Best-effort: find a local git tag whose profile already has forge_skills.
+
+    ``skills[].ref: latest`` resolves against the platform repo's published
+    GitHub *Release* (see ``skills_ref.py``), which can lag behind newer git
+    tags that were never cut as a release. Rather than fail with only "add a
+    forge_skills block" — advice the launchpad operator can't act on, since
+    that profile lives in the external skills repo — try to name a concrete,
+    already-existing tag they can pin to instead. Silently gives up (returns
+    None) if this isn't a real git checkout or the network is unavailable;
+    this is a courtesy hint, not a requirement.
+    """
+    if not (submodule_root / ".git").exists():
+        return None
+    run_git(["git", "fetch", "origin", "--tags", "-q"], cwd=submodule_root)
+    tags = run_git(["git", "tag", "--sort=-v:refname"], cwd=submodule_root)
+    if tags.returncode != 0:
+        return None
+    for tag in tags.stdout.splitlines():
+        tag = tag.strip()
+        if not tag or tag == current_ref:
+            continue
+        show = run_git(
+            ["git", "show", f"{tag}:profiles/{harness_profile_name}.yaml"],
+            cwd=submodule_root,
+        )
+        if show.returncode != 0:
+            continue
+        if _parse_skill_list_block(show.stdout, FORGE_SKILLS_KEY):
+            return tag
+    return None
+
+
 def resolve_skill_names(
     submodule_root: Path,
     profile: HarnessProfile,
@@ -163,10 +205,22 @@ def resolve_skill_names(
 
     forge_names = _parse_skill_list_block(text, FORGE_SKILLS_KEY)
     if not forge_names:
+        current_ref = _current_pinned_ref(submodule_root)
+        suggestion = _newer_ref_with_forge_skills(submodule_root, harness_profile_name, current_ref)
+        if suggestion:
+            hint = (
+                f" Tag {suggestion} already has one — pin skills[].ref: {suggestion} "
+                f"in harness-<org>.yaml instead of 'latest' until a newer release ships."
+            )
+        else:
+            hint = (
+                f" Add a non-empty {FORGE_SKILLS_KEY} block "
+                f"(e.g. commit-workspace, open-draft-pr, create-board-tickets) "
+                f"to the pinned prayog-skills repo, or pin skills[].ref to a tag that has one."
+            )
         raise HarnessResolveError(
-            f"profiles/{profile_file}.yaml has no {FORGE_SKILLS_KEY} list at the pinned "
-            f"prayog ref. Add a non-empty {FORGE_SKILLS_KEY} block "
-            f"(e.g. commit-workspace, open-draft-pr, create-board-tickets)."
+            f"profiles/{profile_file}.yaml has no {FORGE_SKILLS_KEY} list at "
+            f"{current_ref}.{hint}"
         )
 
     seen: set[str] = set()

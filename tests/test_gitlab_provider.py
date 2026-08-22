@@ -124,3 +124,47 @@ def test_ensure_group_board_reuses_default_board() -> None:
     client = _client(httpx.MockTransport(handler))
     board_id = gl.ensure_group_board(client, "acme", "Engineering board")
     assert board_id == "5"
+
+
+def test_instance_tier_free() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v4/metadata"
+        return httpx.Response(200, json={"version": "17.7.7-ee", "enterprise": False})
+
+    client = _client(httpx.MockTransport(handler))
+    assert gl.instance_tier(client) == "free"
+
+
+def test_instance_tier_premium_or_higher() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"version": "17.7.7-ee", "enterprise": True})
+
+    client = _client(httpx.MockTransport(handler))
+    assert gl.instance_tier(client) == "premium_or_higher"
+
+
+def test_instance_tier_unknown_on_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={})
+
+    client = _client(httpx.MockTransport(handler))
+    assert gl.instance_tier(client) == "unknown"
+
+
+def test_ensure_group_board_404_reports_free_tier(capsys: pytest.CaptureFixture) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/v4/groups/acme":
+            return httpx.Response(200, json={"id": 1})
+        if path == "/api/v4/groups/1/boards" and request.method == "GET":
+            return httpx.Response(200, json=[])
+        if path == "/api/v4/groups/1/boards" and request.method == "POST":
+            return httpx.Response(404, json={"message": "404 Not Found"})
+        if path == "/api/v4/metadata":
+            return httpx.Response(200, json={"version": "17.7.7-ce", "enterprise": False})
+        raise AssertionError(f"unexpected request: {request.method} {path}")
+
+    client = _client(httpx.MockTransport(handler))
+    board_id = gl.ensure_group_board(client, "acme", "Engineering board")
+    assert board_id == ""
+    assert "confirmed Free/Core tier" in capsys.readouterr().out

@@ -317,6 +317,23 @@ def update_branch_protection(
             raise
 
 
+def instance_tier(client: GitLabClient) -> str:
+    """Return "free", "premium_or_higher", or "unknown" for this GitLab instance.
+
+    ``GET /metadata`` is unauthenticated-safe and exposes ``enterprise`` —
+    whether any paid license is active. It can't distinguish Premium from
+    Ultimate, but that's enough to tell a real Free-tier gate (multiple
+    group boards, MR approval rules) apart from a misconfigured instance.
+    """
+    try:
+        meta = client.rest("GET", "/metadata")
+    except GitLabError:
+        return "unknown"
+    if not isinstance(meta, dict) or "enterprise" not in meta:
+        return "unknown"
+    return "premium_or_higher" if meta.get("enterprise") else "free"
+
+
 def find_group_board(client: GitLabClient, org: str, name: str) -> dict[str, Any] | None:
     """Return {id, name} for the named group board, or the group's sole
     default board when GitLab hasn't been asked to create one by that name.
@@ -339,14 +356,13 @@ def ensure_group_board(client: GitLabClient, org: str, name: str) -> str:
     none exists and one can't be created via the API.
 
     All projects in the group appear on an existing board automatically —
-    no per-repo link needed. GitLab Free/Core does support one group board
-    (docs.gitlab.com/user/project/issue_board — multiple boards need
-    Premium+, but a single one is documented as Free-tier), created via the
-    web UI's "Create new board" action. On this instance,
-    POST /groups/:id/boards 404s even for that first board — whether that's
-    an API-specific gate distinct from the UI action, or an instance
-    config/license quirk, is unconfirmed. Either way, the practical fix is
-    the same: open the group's Issue Boards page once in the browser.
+    no per-repo link needed. GitLab Free/Core supports one group board
+    (docs.gitlab.com/user/project/issue_board — *additional* boards need
+    Premium+), created via the web UI's "Create new board" action.
+    POST /groups/:id/boards can still 404 for that first board on some
+    instances; ``instance_tier`` distinguishes a genuine Free-tier gate
+    from an unexplained failure on a paid instance so the warning below
+    doesn't have to hedge.
     """
     group = group_by_path(client, org)
     if not group:
@@ -365,11 +381,25 @@ def ensure_group_board(client: GitLabClient, org: str, name: str) -> str:
         return str(board["id"])
     except GitLabError as exc:
         if exc.status == 404:
+            tier = instance_tier(client)
+            if tier == "free":
+                reason = (
+                    "confirmed Free/Core tier — GitLab Free only exposes board "
+                    "creation via the web UI's 'Create new board' action, not this "
+                    "API endpoint"
+                )
+            elif tier == "premium_or_higher":
+                reason = (
+                    "this instance reports a paid license, so this 404 is NOT the "
+                    "usual Free-tier gate — likely a permissions or instance-config "
+                    "issue worth investigating separately"
+                )
+            else:
+                reason = "could not determine this instance's license tier"
             print(
-                f"  WARN: no group board on {org} and this API endpoint can't create one "
-                "(404) — GitLab Free does support one group board, but only via the web "
-                "UI's 'Create new board' action on this instance. Open the group's Issue "
-                "Boards page once in the browser, then re-run"
+                f"  WARN: no group board on {org} and this API endpoint can't create "
+                f"one (404) — {reason}. Open the group's Issue Boards page once in the "
+                "browser, then re-run"
             )
             return ""
         raise
