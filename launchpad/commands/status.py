@@ -317,6 +317,8 @@ def _print_submodule_drift(
     declared_ref: str,
     submodule_rel: str,
     repo_path: Path,
+    github_org: str = "",
+    github_repo: str = "",
 ) -> bool:
     """Print local HEAD vs origin tip for declared ref. Returns True if drift."""
     _section(section)
@@ -325,6 +327,26 @@ def _print_submodule_drift(
     local_ref = _get_local_submodule_ref(repo_path, submodule_rel)
     if local_ref is None:
         print("  [✗] local:     not pinned yet")
+        return True
+
+    if declared_ref.lower() == "latest":
+        # "latest" is a floating alias resolved against GitHub releases/latest
+        # (skills_ref.py), never a literal git ref — git rev-parse/ls-remote
+        # against the literal string "latest" always fails, which previously
+        # fell through to a false "behind declared latest" warning even when
+        # the local pin was the actual current release.
+        latest = _latest_release_tag(github_org, github_repo) if github_org and github_repo else None
+        local_disp = local_ref
+        if latest is None:
+            print(f"  [?] local:     {repo_label} @ {local_disp}  (latest check unavailable)")
+            return False
+        if local_ref.lstrip("v") == latest.lstrip("v"):
+            print(f"  [✔] local:     {repo_label} @ {local_disp}  (matches latest release v{latest})")
+            return False
+        print(
+            f"  [!] local:     {repo_label} @ {local_disp}  "
+            f"← behind latest release v{latest}"
+        )
         return True
 
     sub_path = repo_path / submodule_rel
@@ -416,6 +438,8 @@ def _print_skills_drift(profile: Any, repo_path: Path) -> bool:
             declared_ref=declared,
             submodule_rel=rel,
             repo_path=repo_path,
+            github_org=skill.org,
+            github_repo=skill.repo,
         ):
             drift = True
     return drift
