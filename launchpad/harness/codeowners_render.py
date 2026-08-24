@@ -200,6 +200,12 @@ def resolve_codeowners_content(
     )
 
 
+def _codeowners_dest_rel(provider: str) -> str:
+    # GitHub reads .github/CODEOWNERS; GitLab reads CODEOWNERS at repo root
+    # (or .gitlab/CODEOWNERS — root is the documented primary location).
+    return "CODEOWNERS" if provider == "gitlab" else ".github/CODEOWNERS"
+
+
 def seed_codeowners(
     repo_path: Path,
     profile: HarnessProfile,
@@ -209,8 +215,9 @@ def seed_codeowners(
     apply: bool,
     meta_templates: Path | None = None,
     warn_stream=None,
+    provider: str = "github",
 ) -> None:
-    """Write or preview .github/CODEOWNERS."""
+    """Write or preview CODEOWNERS at the provider's expected location."""
     content = resolve_codeowners_content(
         profile,
         profile_name,
@@ -218,6 +225,7 @@ def seed_codeowners(
         meta_templates=meta_templates,
         warn_stream=warn_stream,
     )
+    dest_rel = _codeowners_dest_rel(provider)
     if content is None:
         if not apply:
             print("    [dry-run] CODEOWNERS  skipped (owners.layout: none)")
@@ -225,9 +233,9 @@ def seed_codeowners(
             print("  ·  CODEOWNERS  skipped (owners.layout: none)")
         return
 
-    dest = repo_path / ".github" / "CODEOWNERS"
+    dest = repo_path / dest_rel
     if not apply:
-        print(f"    [dry-run] CODEOWNERS  →  .github/CODEOWNERS")
+        print(f"    [dry-run] CODEOWNERS  →  {dest_rel}")
         return
 
     dest.parent.mkdir(parents=True, exist_ok=True)
