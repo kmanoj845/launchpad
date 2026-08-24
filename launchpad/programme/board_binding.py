@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from launchpad.github_client import GitHubClient, GitHubError
@@ -120,3 +121,43 @@ def enrich_board_binding(
         number=number,
         url=str(meta.get("url") or project_board_url(binding.org, number)),
     )
+
+
+def persist_board_binding(governance_path: Path, binding: BoardBinding) -> bool:
+    """Write project_board.number/url into governance-<org>.yaml in place.
+
+    Governance files are hand-authored and comment-heavy (stack_profiles
+    guidance, "Day 1/Day N" notes) — a yaml.safe_load/dump round-trip would
+    silently strip all of that. Patch only the number/url lines inside the
+    existing project_board: block via regex instead, leaving everything else
+    byte-for-byte untouched. Returns False (no-op) if project_board: isn't a
+    block in the file, e.g. malformed or not yet present.
+    """
+    if binding.number is None or not binding.url:
+        return False
+
+    text = governance_path.read_text(encoding="utf-8")
+    block_re = re.compile(r"^project_board:\n((?:[ \t]+\S.*\n|[ \t]*\n)*)", re.MULTILINE)
+    match = block_re.search(text)
+    if not match:
+        return False
+
+    block = match.group(1)
+    indent_match = re.search(r"^([ \t]+)\S", block, re.MULTILINE)
+    indent = indent_match.group(1) if indent_match else "  "
+
+    def _set_key(block: str, key: str, value: str) -> str:
+        key_re = re.compile(rf"^{indent}{key}:.*$", re.MULTILINE)
+        line = f"{indent}{key}: {value}"
+        if key_re.search(block):
+            return key_re.sub(line, block, count=1)
+        return block.rstrip("\n") + "\n" + line + "\n"
+
+    new_block = _set_key(block, "number", str(binding.number))
+    new_block = _set_key(new_block, "url", binding.url)
+    if new_block == block:
+        return False
+
+    new_text = text[: match.start(1)] + new_block + text[match.end(1) :]
+    governance_path.write_text(new_text, encoding="utf-8")
+    return True

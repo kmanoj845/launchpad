@@ -7,7 +7,11 @@ from pathlib import Path
 
 from launchpad.forge.providers import get_provider
 from launchpad.harness.paths import PM_HARNESS_PROFILE
-from launchpad.programme.board_binding import enrich_board_binding, resolve_board_binding
+from launchpad.programme.board_binding import (
+    enrich_board_binding,
+    persist_board_binding,
+    resolve_board_binding,
+)
 from launchpad.schema import SchemaError
 from launchpad.schema.governance import load_governance
 from launchpad.schema.programme import load_programme
@@ -128,10 +132,18 @@ def run_board_bind(
             forge.link_repo_to_project(org, target_repo, board_id)
 
     if binding.number is not None and not governance.project_board.get("number"):
-        print(
-            f"\nTip: add to governance project_board for offline resolution:\n"
-            f"  number: {binding.number}\n"
-            f"  url: {binding.url}",
-        )
+        if persist_board_binding(governance_path, binding):
+            print(
+                f"\n  ✔  {governance_path.name}  project_board.number/url ← "
+                f"{binding.number} / {binding.url}"
+            )
+        else:
+            print(
+                f"\nWARN: could not auto-persist project_board — add manually to "
+                f"{governance_path.name}:\n"
+                f"  number: {binding.number}\n"
+                f"  url: {binding.url}",
+                file=sys.stderr,
+            )
 
     return 0
