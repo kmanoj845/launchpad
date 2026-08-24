@@ -149,6 +149,35 @@ URL after persisting the resolved `number`/`url` into governance.yaml.
   REST create-board call doesn't work even though GitLab Free is documented
   to support one group board via the UI.
 
+## Second end-to-end pass (2026-08-24)
+
+Re-tested against `git.idc.tarento.com`, group `mbl/cai/sangam`, client id
+`sangam` (meta repo only, profile `meta-pm`), on top of the fixes above.
+`init-client`, `apply-harness`, `apply-forge-templates`, `apply-gates`,
+`board-bind`, `status` all green.
+
+Confirmed `ref: latest` now correctly resolves `prayog-skills` to `v0.5.3`
+(published as a real GitHub Release 2026-08-22) with a populated
+`forge_skills` list — the bug-#1-era manual pin workaround is no longer
+needed for this profile.
+
+One more bug found and fixed:
+
+9. **`board-bind --apply` resolved the real board number/url via the forge
+   API but never persisted them into `governance-<org>.yaml`** — it only
+   printed a manual "Tip: add to governance..." message. `status`'s
+   "Programme board" check kept reporting missing until an operator
+   hand-edited the file. Fixed with `persist_board_binding()`
+   (`programme/board_binding.py`): patches just the `project_board.number`/
+   `url` lines via regex rather than a full YAML dump, since governance
+   files are hand-authored and comment-heavy (a `yaml.safe_load`/`dump`
+   round-trip would strip all of that). 3 new tests.
+
+Also flagged, not fixed (out of scope — a bad test-fixture value, not a
+launchpad bug): a `community_skills` entry pinning `github/awesome-copilot`
+at `ref: v1.0.0` failed because that repo has no tags or releases at all;
+changed to `ref: main` in the test client's own config.
+
 ## Cleanup
 
 Sandbox artifacts left on `git.idc.tarento.com`: group `mbl/cai/sdd.test`
@@ -157,4 +186,11 @@ Sandbox artifacts left on `git.idc.tarento.com`: group `mbl/cai/sdd.test`
 Local clones: `~/Workspace/sdd-test/`. Local client registration:
 `~/.config/launchpad/clients.yaml` (id `sdd-test`) and
 `~/.config/launchpad/env.d/sdd-test.env` — remove both if the sandbox group
+is deleted.
+
+Second pass: group `mbl/cai/sangam` (created by the user), subgroup
+`pe-team`, project `sangam-meta`. Delete the group to remove everything at
+once. Local clone: `~/Workspace/sangam-meta/`. Local client registration:
+`~/.config/launchpad/clients.yaml` (id `sangam`) and
+`~/.config/launchpad/env.d/sangam.env` — remove both if the sandbox group
 is deleted.
