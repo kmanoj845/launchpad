@@ -1,12 +1,17 @@
 # prayog-skills — GitLab compatibility gaps
 
+**Status: fixed.** All 7 gaps below are resolved on `prayog-skills`'
+`feat/gitlab-compat` branch (commits `7aaf66b`, `1a7d01c`), based off
+`develop`. Not yet pushed/PR'd — that's a separate `prayog-skills`-repo
+action, tracked independently of this launchpad PR. This document is kept
+as the findings record; see "Fix summary" below for what actually shipped.
+
 Found while testing `feat/gitlab-provider` end-to-end against a real GitLab
 group (see `gitlab-provider-status.md`, `gitlab-provider-test-plan.md`).
 **Scope note:** everything below is in `prayog-skills`
 (github.com/drivestream-lab/prayog-skills), a separate repo launchpad only
 pins as a submodule — none of it is a `launchpad` bug, and none of it
-blocks this PR. Filed here for traceability before doing the actual fix
-work in that repo.
+blocked this PR.
 
 ## What launchpad itself already gets right
 
@@ -54,17 +59,29 @@ direct GitLab API reads afterward — not by trusting the skill's own
   direct API test (both form-encoded and JSON bodies). `relates_to` +
   task-list is the only Free-tier substitute for hierarchy.
 
-## Concrete gaps found in prayog-skills' own files
+## Concrete gaps found in prayog-skills' own files (all fixed)
 
-| # | File | Gap |
-|---|------|-----|
-| 1 | `workflow.yaml` — `prd-pr-action`, `spec-pr-action`, `prd-merge` (and any other `external-action` node) | Hardcodes `provider: github` as a literal field value. This is the orchestration file itself, not documentation — the most fundamental gap of the set. |
-| 2 | `skills/forge/create-board-tickets/references/output-template.md` | "Executed commands" section is `gh issue create --repo ... --parent {EPIC#} --project {board_name}` only. No GitLab path at all, and `--parent` doesn't even model cross-repo waves on GitHub either — needs to document the `relates_to` + full-path task-list pattern proven above (which is itself a *better* pattern than gh's single-repo `--parent`, not just a GitLab port). |
-| 3 | `skills/forge/create-board-tickets/SKILL.md` §7 (Hierarchy) | "EPIC first, then each wave as sub-issue" language implies a hierarchy primitive GitLab Free doesn't have. Needs to name the actual mechanism (`relates_to` + task-list) and flag the Premium+ gate on true blocking links. |
-| 4 | `skills/development/spec-implementation-plan/SKILL.md` (line 7); `references/output-template.md` (lines 359-360) | Comment "Board seeding (`gh issue create`) happens after spec"; `target: org: {github-org}` / `project: {GitHub Project name}` placeholder text. The actual YAML keys (`target.org`, `target.project`) are already forge-neutral — only the human-facing placeholder text needs rewording. |
-| 5 | `skills/development/pre-implement/SKILL.md` (line 86) | Verifies `spec-lgtm` was present on the merged PR head via `gh pr view` — no GitLab MR equivalent (`GET /projects/:id/merge_requests/:iid`, check `labels`). |
-| 6 | `skills/requirements/prd-impact-map/references/output-template.md` (line 204) | Recommends GitHub's `requested_reviewers` REST endpoint for adding a reviewer — GitLab's equivalent is `PUT /projects/:id/merge_requests/:iid` with `reviewer_ids`, a different shape, not a drop-in rename. |
-| 7 | `skills/engg-reviews/post-product-questions/SKILL.md` (lines 68, 84); `skills/engg-reviews/implementation-plan.md` (line 170) | `gh pr view`, `gh pr comment {N} --repo ...` — need GitLab Merge Request Notes API equivalents (`POST /projects/:id/merge_requests/:iid/notes`). |
+| # | File | Gap | Fix |
+|---|------|-----|-----|
+| 1 | `workflow.yaml` — `prd-pr-action`, `spec-pr-action`, `prd-merge` (and any other `external-action` node) | Hardcodes `provider: github` as a literal field value. This is the orchestration file itself, not documentation — the most fundamental gap of the set. | Removed the field from all 10 `external-action` nodes — unused by any test/schema/script; provider comes from governance, never a literal here. Regression test added. |
+| 2 | `skills/forge/create-board-tickets/references/output-template.md` | "Executed commands" section is `gh issue create --repo ... --parent {EPIC#} --project {board_name}` only. No GitLab path at all, and `--parent` doesn't even model cross-repo waves on GitHub either. | Documented the `relates_to` + full-path task-list pattern, empirically verified (including a real cross-repo EPIC-in-backend / wave-in-android test). |
+| 3 | `skills/forge/create-board-tickets/SKILL.md` §7 (Hierarchy) | "EPIC first, then each wave as sub-issue" language implies a hierarchy primitive GitLab Free doesn't have. | Names the actual mechanism (`relates_to` + task-list) and flags the confirmed Premium+ gate on true blocking links. |
+| 4 | `skills/development/spec-implementation-plan/SKILL.md` (line 7); `references/output-template.md` (lines 359-360) | Comment "Board seeding (`gh issue create`) happens after spec"; `target: org: {github-org}` / `project: {GitHub Project name}` placeholder text. | Reworded forge-neutral; actual YAML keys were already fine. |
+| 5 | `skills/development/pre-implement/SKILL.md` (line 86) | Verifies `spec-lgtm` was present on the merged PR head via `gh pr view` — no GitLab MR equivalent. | Added `GET /projects/:id/merge_requests/:iid` (check `labels` + `sha`/`merge_commit_sha`) — verified via a real throwaway MR. |
+| 6 | `skills/requirements/prd-impact-map/references/output-template.md` (line 204) | Recommends GitHub's `requested_reviewers` REST endpoint — GitLab's equivalent is a different shape. | Added `PUT /projects/:id/merge_requests/:iid` with `reviewer_ids` — verified live. |
+| 7 | `skills/engg-reviews/post-product-questions/SKILL.md` (lines 68, 84); `skills/engg-reviews/implementation-plan.md` (line 170) | `gh pr view`, `gh pr comment {N} --repo ...`. | Added the GitLab Merge Request Notes API (`POST /projects/:id/merge_requests/:iid/notes`) — verified live.|
+
+**One more bug found while verifying the fix itself, not in the original
+pass**: the first draft of items #2 and #7's GitLab commands used
+`{org}%2F{repo}` — encoding only the separator between org and repo. This
+404s the moment `{org}` itself contains a `/`, which it does for any
+nested GitLab group (e.g. `mbl/cai/sangam` — a first-class, common case,
+not an edge case). Confirmed via direct API test (404 vs 200) and fixed by
+building one fully-percent-encoded project path instead of concatenating a
+raw placeholder with a literal `%2F`. A regex-based regression test scans
+every fenced code block under `skills/` for this exact bug signature —
+manually confirmed the regex fires on the original buggy text before
+relying on it.
 
 ## Positive precedent
 
@@ -86,20 +103,32 @@ the WorkManifest's `work[].repo` field, not encoded in the title). Not a
 skill defect — a reminder for whoever does the actual fix work to follow
 `spec-implementation-plan`'s title template exactly rather than improvising.
 
-## Suggested next steps
+## Fix summary and testing performed
 
-1. Fix item #1 (`workflow.yaml`'s hardcoded `provider: github`) first — it's
-   the orchestration layer, and the other 6 are downstream of it in practice
-   (an agent walking the workflow hits #1 before ever reaching the others).
-2. For items #2/#3 (`create-board-tickets`), write the GitLab path using the
-   confirmed-working `relates_to` + full-path-task-list pattern rather than
-   inventing a new one.
-3. For items #5/#6/#7, the fix is mechanical — swap each `gh` command for
-   the equivalent GitLab REST call already named above.
-4. Test thoroughly against a real GitLab sandbox the same way this PR's
-   GitLab support was tested (throwaway group, real API calls, independent
-   verification reads — not just trusting each skill's own success
-   narrative), plus the existing `prayog-skills` unit test suite
-   (`tests/test_workmanifest_contract.py`, fixture-based happy-path tests)
-   extended with GitLab-specific fixtures/assertions where the gap is
-   forge-specific.
+All 7 items plus the nested-group encoding bug found while verifying them
+are fixed on `prayog-skills`' `feat/gitlab-compat` branch (`7aaf66b`,
+`1a7d01c`). Testing performed, in order of rigor:
+
+1. **Unit tests**: `prayog-skills`' existing suite (112 baseline) plus 1
+   regression test (no workflow node may hardcode a `provider` field), 7
+   doc-content tests (the GitLab guidance is actually present), and 1
+   regex-based regression test (the nested-group encoding bug can't
+   silently reappear) — 121 passing total, `scripts/check_consistency.py`
+   green, 2 new forbidden-text entries added there too.
+2. **Live API verification, not just written from API docs**: every
+   GitLab command added was actually run against the real `sangam` GitLab
+   sandbox and independently re-read afterward — cross-repo `relates_to`
+   links, cross-repo task-list rendering via GitLab's `/markdown` API,
+   `GET`/`labels`/`sha` on a real throwaway MR, `PUT reviewer_ids`,
+   `POST .../notes`, and the 404-vs-200 proof of the encoding bug itself.
+   All throwaway test artifacts (MR, branch) cleaned up after.
+3. **What's still unverified**: the two "clarifying note" additions to
+   `pre-implement`/`prd-impact-map` are prose only (no new runnable
+   command to test); the pre-existing GitHub-side examples in all 7 files
+   were left untouched and not re-verified this session.
+
+## Remaining action (separate from this launchpad PR)
+
+Push `prayog-skills`' `feat/gitlab-compat` branch and open a PR against
+that repo. Consider a `VERSION`/`CHANGELOG.md` bump there if this ships as
+a real release — neither was touched during this fix work.
