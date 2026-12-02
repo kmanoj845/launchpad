@@ -26,13 +26,19 @@ Substitutes owning team from `owners.team` (or migration defaults for known stac
 
 ## Seeded by `apply-forge-templates`
 
-Contributor-facing forge artifacts (GitHub today; GitLab planned v0.6).
+Contributor-facing forge artifacts. GitHub seeds `.github/`; GitLab seeds `.gitlab/`.
 
 | Artifact | Kit source | Destination (GitHub) |
 |----------|------------|----------------------|
 | Issue forms (meta) | `issues/*.yml` | `.github/ISSUE_TEMPLATE/*.yml` |
 | Issue forms (app) | `issues/*.app.yml` | `.github/ISSUE_TEMPLATE/*.yml` |
 | PR template | `pull_request_template.md` | `.github/pull_request_template.md` |
+
+| Artifact | Kit source | Destination (GitLab) |
+|----------|------------|----------------------|
+| Issue templates (meta) | `gitlab/issues/{feature,bug,chore}.md` | `.gitlab/issue_templates/` |
+| Issue templates (app) | `gitlab/issues/*.app.md` | `.gitlab/issue_templates/` |
+| MR template | `gitlab/merge_request_template.md` | `.gitlab/merge_request_templates/Default.md` |
 
 Substitutions from `governance-<org>.yaml` + `programme.yaml`: org, meta repo, board URL, repo list (Codebase dropdown on meta).
 

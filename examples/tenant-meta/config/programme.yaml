@@ -9,7 +9,7 @@ kind: Programme
 # programme_slug Lowercase machine id — must match ~/.config/launchpad/clients.yaml id.
 # org            GitHub organisation slug — exact spelling.
 # meta_repo      Control-plane repo name (created by init-client --meta).
-# forge.provider "github" only in v0.5.10; "gitlab" is planned (v0.6).
+# forge.provider "github" or "gitlab".
 #
 # Clone layout (workspace) is machine-local — set path + workspace in
 # ~/.config/launchpad/clients.yaml, never in this shared file.

@@ -34,12 +34,12 @@ programme_slug: kola           # Lowercase machine id; auto-derived if omitted
 org: apex-common               # GitHub org slug (exact spelling)
 meta_repo: kola-meta           # Control-plane repo name
 forge:
-  provider: github                # Only "github" is supported in v0.5.10
+  provider: github                # "github" or "gitlab"
 ```
 
 **Rules:**
 - `programme_slug` must match `~/.config/launchpad/clients.yaml` `id` field.
-- `forge.provider: gitlab` is **rejected** with a clear error (planned v0.6).
+- `forge.provider` is `github` or `gitlab`. Any other value is rejected.
 - **Do not** put `workspace` (or any machine path) in this file — use `clients.yaml`:
 
 ```yaml
@@ -255,8 +255,8 @@ services:
 
 | Provider | Status |
 |---|---|
-| `github` | Supported in v0.5.10 |
-| `gitlab` | Planned (v0.6) — rejected with a clear error if used |
+| `github` | Supported |
+| `gitlab` | Supported |
 
 All provider-specific logic lives in `launchpad/forge/providers/`.  Adding a
 new provider requires only implementing the `ForgeProvider` protocol there.
