@@ -13,7 +13,7 @@ ci:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH =~ /^(develop|main|feature\/.*)$/'
   script:
-    - echo "Replace this job with repo-specific checks (ruff, pytest, npm run build, ...)"
+    - echo "Replace this job with repo-specific checks"
     - echo "Job name must remain: ci"
 
 policy-branch-name:
