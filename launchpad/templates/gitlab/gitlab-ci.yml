@@ -1,7 +1,18 @@
 # Placeholder + policy checks CI — replace the 'ci' job with repo-specific
-# lint/test. Mirrors github/workflows/{ci,policy-branch-name}.yml.
+# lint/test. Mirrors github/workflows/{ci,policy-branch-name,policy-merge-source}.yml.
 # Job names double as required-check names when project settings enable
 # "Pipelines must succeed" (Settings > Merge requests > Merge checks).
+#
+# ci runs on MRs to develop/main only (not feature-branch pushes).
+# policy-branch-name: prefix hygiene on MRs to develop (NAMING_MODE=standard).
+# policy-merge-source: main accepts only develop / release/* / hotfix/*.
+#
+# workflow.rules: do not create skipped branch pipelines. With "Pipelines must
+# succeed" on, a skipped push pipeline would block the MR.
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 stages:
   - test
@@ -10,8 +21,7 @@ ci:
   stage: test
   image: alpine:3
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH =~ /^(develop|main|feature\/.*)$/'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(develop|main)$/'
   script:
     # Colon in a plain YAML scalar is parsed as a mapping on this GitLab
     # (jobs:ci:script must be a string). Keep the echo text in a block.
@@ -76,3 +86,32 @@ policy-branch-name:
       fi
 
       echo "OK: $HEAD"
+
+policy-merge-source:
+  stage: test
+  image: bash:5
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+  script:
+    - |
+      set -euo pipefail
+      HEAD="$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"
+      case "$HEAD" in
+        develop)
+          echo "OK: develop to main"
+          exit 0
+          ;;
+        release/*)
+          echo "OK: release to main"
+          exit 0
+          ;;
+        hotfix/*)
+          echo "OK: hotfix to main"
+          exit 0
+          ;;
+        *)
+          echo "MR to main must be from develop, release/*, or hotfix/*"
+          echo "  Got: $HEAD"
+          exit 1
+          ;;
+      esac

@@ -352,6 +352,23 @@ def update_branch_protection(
             )
         else:
             raise
+    # Free-tier stand-in for GitHub required status checks: a failed
+    # policy-branch-name / policy-merge-source / ci job then blocks merge.
+    try:
+        client.rest(
+            "PUT",
+            f"/projects/{pid}",
+            json_body={
+                "only_allow_merge_if_pipeline_succeeds": True,
+                "allow_merge_on_skipped_pipeline": False,
+            },
+        )
+        print(f"  ✔  merge requires a succeeding pipeline: {org}/{repo}")
+    except GitLabError as exc:
+        print(
+            f"  WARN: could not require succeeding pipelines for {org}/{repo} "
+            f"({exc.status}): {exc}"
+        )
 
 
 def instance_tier(client: GitLabClient) -> str:

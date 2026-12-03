@@ -279,3 +279,46 @@ def test_set_default_branch_errors_without_seed_tip() -> None:
     with pytest.raises(GitLabError) as exc:
         gl.set_default_branch(client, "acme", "app", "develop")
     assert exc.value.status == 400
+
+
+def test_gitlab_ci_template_enforces_prefix_hygiene() -> None:
+    text = (
+        Path(__file__).resolve().parents[1]
+        / "launchpad"
+        / "templates"
+        / "gitlab"
+        / "gitlab-ci.yml"
+    ).read_text(encoding="utf-8")
+    assert "NAMING_MODE: standard" in text
+    assert "policy-merge-source:" in text
+    assert "feature\\/.*" not in text
+    assert "CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(develop|main)$/" in text
+    assert "CI_PIPELINE_SOURCE == \"merge_request_event\"" in text
+
+
+def test_update_branch_protection_requires_succeeding_pipeline() -> None:
+    puts: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "GET" and path.endswith("/projects/acme/app"):
+            return httpx.Response(200, json={"id": 9, "path_with_namespace": "acme/app"})
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        if request.method == "POST" and path.endswith("/protected_branches"):
+            return httpx.Response(201, json={"name": "develop"})
+        if request.method == "POST" and path.endswith("/approval_rules"):
+            return httpx.Response(404, json={"message": "404"})
+        if request.method == "PUT" and path.endswith("/projects/9"):
+            puts.append(json.loads(request.content))
+            return httpx.Response(200, json={"id": 9})
+        raise AssertionError(f"unexpected request: {request.method} {path}")
+
+    client = _client(httpx.MockTransport(handler))
+    gl.update_branch_protection(client, "acme", "app", "develop")
+    assert puts == [
+        {
+            "only_allow_merge_if_pipeline_succeeds": True,
+            "allow_merge_on_skipped_pipeline": False,
+        }
+    ]
