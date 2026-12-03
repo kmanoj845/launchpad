@@ -13,8 +13,11 @@ ci:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH =~ /^(develop|main|feature\/.*)$/'
   script:
-    - echo "Replace this job with repo-specific checks"
-    - echo "Job name must remain: ci"
+    # Colon in a plain YAML scalar is parsed as a mapping on this GitLab
+    # (jobs:ci:script must be a string). Keep the echo text in a block.
+    - |
+      echo "Replace this job with repo-specific checks"
+      echo "Job name must remain: ci"
 
 policy-branch-name:
   stage: test
