@@ -33,7 +33,7 @@ repos:
     description: Meta repo
 
 policy:
-  default_branch: main
+  default_branch: develop
   integration_branch: develop
   require_pr_reviews: 1
   dismiss_stale_reviews: true
@@ -94,7 +94,7 @@ def test_add_repo_preserves_existing_entries(config_dir: Path) -> None:
     assert "acme-meta" in gov.repos
     assert gov.repos["acme-meta"].description == "Meta repo"
     # untouched sections still parse
-    assert gov.policy["default_branch"] == "main"
+    assert gov.policy["default_branch"] == "develop"
     assert gov.project_board["name"] == "Acme Engineering"
 
 

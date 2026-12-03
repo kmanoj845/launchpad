@@ -28,8 +28,8 @@ Config is resolved from `--client <id>` → `clients.yaml` → `config/` (no `--
 
 ```yaml
 policy:
-  default_branch: main
-  integration_branch: develop   # feature PR target; created from main if absent
+  default_branch: develop
+  integration_branch: develop   # feature PR target; created from default if the names differ
   require_pr_reviews: 1
   dismiss_stale_reviews: true
 ```

@@ -152,7 +152,7 @@ repos:
     description: Control-plane for {org}
 
 policy:
-  default_branch: main
+  default_branch: develop
   integration_branch: develop
   require_pr_reviews: 1
   dismiss_stale_reviews: true

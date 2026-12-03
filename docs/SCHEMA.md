@@ -80,7 +80,7 @@ repos:
     description: Control-plane
 
 policy:
-  default_branch: main
+  default_branch: develop
   require_pr_reviews: 1
 
 project_board:

@@ -330,7 +330,7 @@ def run_init_client(
     policy = gov.policy
     required_approvals = int(policy.get("require_pr_reviews", 1))
     dismiss_stale = bool(policy.get("dismiss_stale_reviews", True))
-    default_branch = str(policy.get("default_branch", "main"))
+    default_branch = str(policy.get("default_branch", "develop"))
     integration_branch = str(policy.get("integration_branch", "develop"))
 
     with get_provider(prog.forge_provider)(dry_run=dr) as forge:
