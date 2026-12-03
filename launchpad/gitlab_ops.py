@@ -11,6 +11,7 @@ Mapping notes (see docs/multi-forge.md):
 from __future__ import annotations
 
 import os
+import sys
 from typing import Any
 
 from launchpad.gitlab_client import GitLabClient, GitLabError, _enc
@@ -223,9 +224,44 @@ def ensure_label(
 
 
 def set_default_branch(client: GitLabClient, org: str, repo: str, branch: str) -> None:
+    """Set default branch, creating it from the README tip when needed.
+
+    ``initialize_with_readme: true`` starts the project on the instance default
+    (usually ``main``). Programmes that set ``policy.default_branch: develop``
+    then PUT that name and GitLab 400s because the branch does not exist yet.
+    Seed the target from an existing tip first — same order as GitHub's
+    ``set_default_branch`` (current, then main, then master).
+    """
     project = project_by_path(client, f"{org}/{repo}")
     if not project:
         raise GitLabError(f"project not found: {org}/{repo}")
+    current = str(project.get("default_branch") or "")
+    if current == branch and branch_exists(client, org, repo, branch):
+        print(f"  Default branch OK: {org}/{repo}@{branch}")
+        return
+
+    if not branch_exists(client, org, repo, branch):
+        source = None
+        for candidate in (current, "main", "master"):
+            if candidate and candidate != branch and branch_exists(client, org, repo, candidate):
+                source = candidate
+                break
+        if source is None:
+            print(
+                f"  ERROR: cannot set default branch {branch!r} on {org}/{repo} — "
+                f"no seed branch (main/master/{current or '∅'}) exists yet",
+                file=sys.stderr,
+            )
+            raise GitLabError(
+                f"PUT /projects/{org}/{repo} aborted: branch {branch!r} missing "
+                "and no initialize_with_readme tip to fork from",
+                status=400,
+            )
+        ensure_branch(client, org, repo, branch, from_branch=source)
+
+    if current == branch:
+        print(f"  Default branch OK: {org}/{repo}@{branch}")
+        return
     print(f"[run] default branch -> {branch}: {org}/{repo}")
     client.rest("PUT", f"/projects/{project['id']}", json_body={"default_branch": branch})
 

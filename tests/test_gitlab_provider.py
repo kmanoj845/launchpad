@@ -12,7 +12,7 @@ from launchpad import gitlab_ops as gl
 from launchpad.forge.protocol import ForgeProvider
 from launchpad.forge.providers import get_provider
 from launchpad.forge.providers.gitlab import GitLabForgeProvider
-from launchpad.gitlab_client import GitLabClient
+from launchpad.gitlab_client import GitLabClient, GitLabError
 
 
 def test_gitlab_provider_registered() -> None:
@@ -201,3 +201,81 @@ def test_gitlab_board_followup_names_page_and_client(monkeypatch: pytest.MonkeyP
         "Open https://git.example.com/groups/mbl/labs/sabha/-/boards once so GitLab creates the default board.",
         "launchpad --client sabha board-bind --meta --apply",
     ]
+
+
+def test_set_default_branch_seeds_develop_from_main() -> None:
+    calls: list[tuple[str, str]] = []
+    created: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        calls.append((request.method, path))
+        if request.method == "GET" and path.endswith("/projects/acme/app"):
+            return httpx.Response(200, json={"id": 9, "default_branch": "main"})
+        if request.method == "GET" and path.endswith("/repository/branches/develop"):
+            return httpx.Response(404, json={"message": "404 Branch Not Found"})
+        if request.method == "GET" and path.endswith("/repository/branches/main"):
+            return httpx.Response(200, json={"name": "main"})
+        if request.method == "POST" and path.endswith("/repository/branches"):
+            body = json.loads(request.content)
+            created.append(body)
+            return httpx.Response(201, json={"name": body["branch"]})
+        if request.method == "PUT" and path.endswith("/projects/9"):
+            body = json.loads(request.content)
+            assert body == {"default_branch": "develop"}
+            return httpx.Response(200, json={"id": 9, "default_branch": "develop"})
+        raise AssertionError(f"unexpected request: {request.method} {path}")
+
+    client = _client(httpx.MockTransport(handler))
+    gl.set_default_branch(client, "acme", "app", "develop")
+    assert created == [{"branch": "develop", "ref": "main"}]
+    assert any(method == "PUT" for method, _ in calls)
+
+
+def test_set_default_branch_skips_seed_when_develop_exists() -> None:
+    posts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "GET" and path.endswith("/projects/acme/app"):
+            return httpx.Response(200, json={"id": 9, "default_branch": "main"})
+        if request.method == "GET" and path.endswith("/repository/branches/develop"):
+            return httpx.Response(200, json={"name": "develop"})
+        if request.method == "POST" and path.endswith("/repository/branches"):
+            posts.append(path)
+            return httpx.Response(201, json={})
+        if request.method == "PUT" and path.endswith("/projects/9"):
+            return httpx.Response(200, json={"id": 9, "default_branch": "develop"})
+        raise AssertionError(f"unexpected request: {request.method} {path}")
+
+    client = _client(httpx.MockTransport(handler))
+    gl.set_default_branch(client, "acme", "app", "develop")
+    assert posts == []
+
+
+def test_set_default_branch_noop_when_already_default() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "GET" and path.endswith("/projects/acme/app"):
+            return httpx.Response(200, json={"id": 9, "default_branch": "develop"})
+        if request.method == "GET" and path.endswith("/repository/branches/develop"):
+            return httpx.Response(200, json={"name": "develop"})
+        raise AssertionError(f"unexpected mutating request: {request.method} {path}")
+
+    client = _client(httpx.MockTransport(handler))
+    gl.set_default_branch(client, "acme", "app", "develop")
+
+
+def test_set_default_branch_errors_without_seed_tip() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "GET" and path.endswith("/projects/acme/app"):
+            return httpx.Response(200, json={"id": 9, "default_branch": ""})
+        if request.method == "GET" and "/repository/branches/" in path:
+            return httpx.Response(404, json={"message": "404 Branch Not Found"})
+        raise AssertionError(f"unexpected request: {request.method} {path}")
+
+    client = _client(httpx.MockTransport(handler))
+    with pytest.raises(GitLabError) as exc:
+        gl.set_default_branch(client, "acme", "app", "develop")
+    assert exc.value.status == 400
