@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -167,4 +168,36 @@ def test_ensure_group_board_404_reports_free_tier(capsys: pytest.CaptureFixture)
     client = _client(httpx.MockTransport(handler))
     board_id = gl.ensure_group_board(client, "acme", "Engineering board")
     assert board_id == ""
-    assert "confirmed Free/Core tier" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "confirmed Free/Core tier" in out
+    assert "https://gitlab.com/groups/acme/-/boards" in out
+    assert "launchpad board-bind --meta --apply" in out
+
+
+def test_persist_gitlab_board_writes_number_and_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITLAB_BASE_URL", "https://git.example.com")
+    config = tmp_path / "config"
+    config.mkdir()
+    gov = config / "governance-acme.yaml"
+    gov.write_text(
+        "project_board:\n  enabled: true\n  name: \"Acme Board\"\n",
+        encoding="utf-8",
+    )
+    from launchpad.commands.init_client import _persist_gitlab_board
+
+    _persist_gitlab_board(config, "mbl/labs/sabha", "Acme Board", "361")
+    text = gov.read_text(encoding="utf-8")
+    assert "number: 361" in text
+    assert "url: https://git.example.com/groups/mbl/labs/sabha/-/boards/361" in text
+
+
+def test_gitlab_board_followup_names_page_and_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITLAB_BASE_URL", "https://git.example.com")
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    from launchpad.commands.init_client import _gitlab_board_followup
+
+    lines = _gitlab_board_followup("mbl/labs/sabha", "sabha")
+    assert lines == [
+        "Open https://git.example.com/groups/mbl/labs/sabha/-/boards once so GitLab creates the default board.",
+        "launchpad --client sabha board-bind --meta --apply",
+    ]

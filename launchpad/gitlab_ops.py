@@ -10,6 +10,7 @@ Mapping notes (see docs/multi-forge.md):
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from launchpad.gitlab_client import GitLabClient, GitLabError, _enc
@@ -351,6 +352,12 @@ def find_group_board(client: GitLabClient, org: str, name: str) -> dict[str, Any
     return {"id": boards[0]["id"], "name": boards[0].get("name", name)}
 
 
+def group_boards_page_url(org: str) -> str:
+    """Browser URL that lazily provisions the group's default issue board."""
+    host = os.environ.get("GITLAB_BASE_URL", "https://gitlab.com").rstrip("/")
+    return f"{host}/groups/{org}/-/boards"
+
+
 def ensure_group_board(client: GitLabClient, org: str, name: str) -> str:
     """Get-or-create a group-level issue board; return its id, or "" when
     none exists and one can't be created via the API.
@@ -387,25 +394,27 @@ def ensure_group_board(client: GitLabClient, org: str, name: str) -> str:
     except GitLabError as exc:
         if exc.status == 404:
             tier = instance_tier(client)
+            boards_url = group_boards_page_url(org)
+            follow = (
+                f"Open {boards_url} once in a browser so GitLab creates its default "
+                "board (no 'Create new board' click). Then run: "
+                "launchpad board-bind --meta --apply"
+            )
             if tier == "free":
                 reason = (
                     "confirmed Free/Core tier — this API endpoint can't create the "
-                    "group's board. Open the group's Issue Boards page once in a "
-                    "browser and re-run: GitLab provisions its default board on "
-                    "that page load, no explicit 'Create new board' click needed"
+                    f"group's board. {follow}"
                 )
             elif tier == "premium_or_higher":
                 reason = (
                     "this instance reports a paid license, so this 404 is NOT the "
                     "usual Free-tier gate — likely a permissions or instance-config "
-                    "issue worth investigating separately. Open the group's Issue "
-                    "Boards page once in a browser and re-run as a workaround"
+                    f"issue worth investigating separately. {follow}"
                 )
             else:
                 reason = (
-                    "could not determine this instance's license tier. Open the "
-                    "group's Issue Boards page once in a browser and re-run as a "
-                    "workaround"
+                    "could not determine this instance's license tier. "
+                    f"{follow}"
                 )
             print(
                 f"  WARN: no group board on {org} and this API endpoint can't create "

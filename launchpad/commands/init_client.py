@@ -26,6 +26,7 @@ All steps are idempotent — re-run after a config fix with the same flags.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -42,7 +43,52 @@ from launchpad.clients import (
     CONFIG_DIR,
     resolve_programme_workspace,
 )
+from launchpad.programme.board_binding import (
+    BoardBinding,
+    persist_board_binding,
+    project_board_url,
+)
+from launchpad.gitlab_ops import group_boards_page_url
 from launchpad.ui import print_next_box
+
+
+def _client_prefix(client_id: str | None) -> str:
+    cid = (client_id or os.environ.get("LAUNCHPAD_CLIENT", "")).strip()
+    return f"--client {cid} " if cid else ""
+
+
+def _gitlab_board_followup(org: str, client_id: str | None) -> list[str]:
+    """NEXT lines when GitLab has no group board yet."""
+    prefix = _client_prefix(client_id)
+    return [
+        f"Open {group_boards_page_url(org)} once so GitLab creates the default board.",
+        f"launchpad {prefix}board-bind --meta --apply",
+    ]
+
+
+def _persist_gitlab_board(config_dir: Path, org: str, board_name: str, board_id: str) -> None:
+    """Write project_board.number/url when init-client resolved a GitLab board id."""
+    if not board_id.isdigit():
+        return
+    gov_path = _find_config(config_dir, "governance-*.yaml")
+    if gov_path is None:
+        print("  WARN: no governance YAML — board id not saved", file=sys.stderr)
+        return
+    number = int(board_id)
+    binding = BoardBinding(
+        org=org,
+        enabled=True,
+        name=board_name,
+        number=number,
+        url=project_board_url(org, number, provider="gitlab"),
+    )
+    if persist_board_binding(gov_path, binding):
+        print(f"  ✔  {gov_path.name}  project_board.number/url ← {number} / {binding.url}")
+    else:
+        print(
+            f"  WARN: could not write project_board.number/url to {gov_path.name}",
+            file=sys.stderr,
+        )
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -352,6 +398,24 @@ def run_init_client(
             if board_id:
                 forge.link_repo_to_project(org, target_repo, board_id)
 
+    board_name = str(gov.project_board.get("name") or f"{org} Board")
+    board_already_saved = bool(str(gov.project_board.get("number") or "").strip())
+    if (
+        not dr
+        and prog.forge_provider == "gitlab"
+        and str(board_id).isdigit()
+        and not board_already_saved
+    ):
+        _persist_gitlab_board(cdir, org, board_name, str(board_id))
+
+    board_unbound = (
+        not dr
+        and prog.forge_provider == "gitlab"
+        and bool(gov.project_board.get("enabled"))
+        and not board_already_saved
+        and not str(board_id).isdigit()
+    )
+
     # 6. Re-ensure clients.yaml + local git setup (meta only)
     if meta:
         meta_path = ws / prog.meta_repo
@@ -385,6 +449,7 @@ def run_init_client(
         )
 
     # NEXT step
+    board_steps = _gitlab_board_followup(org, client_id) + [""] if board_unbound else []
     if meta:
         sca_path = _find_config(cdir, "scaffold-*.yaml")
         scaffold_enabled = False
@@ -397,9 +462,9 @@ def run_init_client(
                 pass
 
         if scaffold_enabled:
-            print_next_box(["launchpad apply-scaffold --meta --apply"])
+            print_next_box(board_steps + ["launchpad apply-scaffold --meta --apply"])
         else:
-            print_next_box([
+            print_next_box(board_steps + [
                 "Option A — skip scaffold (no foundation template):",
                 "launchpad apply-harness --meta --apply",
                 "",
@@ -409,6 +474,6 @@ def run_init_client(
                 "launchpad apply-scaffold --meta --apply",
             ])
     else:
-        print_next_box([f"launchpad apply-scaffold --repo {repo_name} --apply --force"])
+        print_next_box(board_steps + [f"launchpad apply-scaffold --repo {repo_name} --apply --force"])
 
     return 0
