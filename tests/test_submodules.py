@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from launchpad.harness.submodules import compare_local_to_origin, pin_git_ref
+from launchpad.harness.submodules import compare_local_to_origin, pin_git_ref, pin_submodule
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -97,3 +97,45 @@ def test_pin_git_ref_advances_retargeted_tag(tmp_path: Path) -> None:
 
     tip_after = compare_local_to_origin(checkout, "v0.x.y-rc1")
     assert tip_after.in_sync is True
+
+
+def test_pin_submodule_follows_changed_source_url(tmp_path: Path, monkeypatch) -> None:
+    """Changing the declared skills source must re-point the existing checkout."""
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "always")
+
+    def make_remote(name: str, tag: str, *, base: Path | None = None) -> Path:
+        work = tmp_path / f"{name}-work"
+        if base is None:
+            work.mkdir()
+            _git(work, "init")
+        else:
+            _git(tmp_path, "clone", str(base), str(work))
+        _init_identity(work)
+        (work / f"{name}.txt").write_text(name, encoding="utf-8")
+        _git(work, "add", ".")
+        _git(work, "commit", "-m", name)
+        _git(work, "tag", tag)
+        bare = tmp_path / f"{name}.git"
+        _git(tmp_path, "clone", "--bare", str(work), str(bare))
+        return bare
+
+    old = make_remote("old", "v1")
+    new = make_remote("new", "v2")  # independent repo: v2 exists only here
+
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    _git(parent, "init")
+    _init_identity(parent)
+    (parent / "README.md").write_text("x", encoding="utf-8")
+    _git(parent, "add", ".")
+    _git(parent, "commit", "-m", "init")
+
+    assert pin_submodule(parent, "skills", str(old), "v1")
+    assert _git(parent / "skills", "remote", "get-url", "origin") == str(old)
+
+    # Same checkout, new source + a tag only the new source has.
+    assert pin_submodule(parent, "skills", str(new), "v2")
+    assert _git(parent / "skills", "remote", "get-url", "origin") == str(new)
+    assert _git(parent / "skills", "describe", "--tags") == "v2"

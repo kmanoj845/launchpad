@@ -208,6 +208,34 @@ def pin_git_ref(repo_dir: Path, ref: str, *, label: str = "") -> bool:
     return True
 
 
+def _normalize_git_url(url: str) -> str:
+    u = (url or "").strip().rstrip("/")
+    if u.endswith(".git"):
+        u = u[: -len(".git")]
+    return u.lower()
+
+
+def _sync_submodule_origin(repo_path: Path, submodule_rel: str, url: str, *, tag: str) -> None:
+    """Point an existing submodule checkout at the declared URL.
+
+    ``git submodule add --force`` (and an already-registered submodule) leave
+    the checkout's own ``origin`` untouched, so changing the declared source
+    (org/repo/fork) would otherwise keep fetching from the old remote and
+    fail to find the new ref.
+    """
+    dest = repo_path / submodule_rel
+    if not dest.is_dir():
+        return
+    current = run_git(["git", "remote", "get-url", "origin"], cwd=dest)
+    if current.returncode != 0:
+        return
+    if _normalize_git_url(current.stdout) == _normalize_git_url(url):
+        return
+    print(f"  {tag}: source changed — {current.stdout.strip()} → {url}")
+    run_git(["git", "submodule", "set-url", "--", submodule_rel, url], cwd=repo_path)
+    run_git(["git", "remote", "set-url", "origin", url], cwd=dest)
+
+
 def pin_submodule(
     repo_path: Path,
     submodule_rel: str,
@@ -249,6 +277,8 @@ def pin_submodule(
             return False
     else:
         print(f"  {tag}: submodule exists — pinning {ref!r} …")
+
+    _sync_submodule_origin(repo_path, submodule_rel, url, tag=tag)
 
     if not pin_git_ref(submodule_dest, ref, label=tag):
         return False
