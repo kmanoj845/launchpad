@@ -39,6 +39,7 @@ repos:
 **Template shorthand:**
 
 - `gh:<org>/<repo>` → `https://github.com/<org>/<repo>`
+- `gl:<group>/<repo>` → `<GITLAB_BASE_URL>/<group>/<repo>` (default `https://gitlab.com`; group may be nested)
 - `git+https://...` → arbitrary git URL
 - `/absolute/path` → local template directory
 

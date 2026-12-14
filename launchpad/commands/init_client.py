@@ -2,8 +2,8 @@
 
 Pipeline (for --meta):
   1. Validate programme.yaml + governance-<org>.yaml
-  2. Ensure GitHub team(s) declared for the meta repo
-  3. Ensure the meta repo on GitHub
+  2. Ensure forge team(s) declared for the meta repo
+  3. Ensure the meta repo on the forge
   4. Assign teams to repo
   5. Setup gitflow (default branch + integration branch + branch protection on both)
   6. Ensure project board + link repo
@@ -13,8 +13,8 @@ Pipeline (for --meta):
 
 Pipeline (for --repo <name>):
   1. Validate programme.yaml + governance-<org>.yaml
-  2. Ensure GitHub team(s) declared for the repo
-  3. Ensure the app repo on GitHub
+  2. Ensure forge team(s) declared for the repo
+  3. Ensure the app repo on the forge
   4. Assign teams to repo
   5. Setup gitflow
   6. Link repo to project board
@@ -260,7 +260,7 @@ def _setup_local_repo(
         else:
             print(f"  ✔  git init done (nothing to commit yet)")
     else:
-        # Case C: directory does not exist — clone the (empty) repo from GitHub
+        # Case C: directory does not exist — clone the (empty) repo from the forge
         repo_path.parent.mkdir(parents=True, exist_ok=True)
         print(f"  Cloning {remote_url} → {repo_path} …")
         result = subprocess.run(
@@ -281,7 +281,7 @@ def _setup_local_repo(
                 else:
                     print(
                         f"  WARN: remote branch {integration_branch!r} not found locally — "
-                        f"re-run init-client --apply to create it on GitHub",
+                        f"re-run init-client --apply to create it on the forge",
                         file=sys.stderr,
                     )
 

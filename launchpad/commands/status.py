@@ -180,9 +180,33 @@ def _latest_release_tag(org: str, repo: str) -> str | None:
     return _latest_tag(org, repo)
 
 
+def _latest_gitlab_tag(path: str) -> str | None:
+    """Latest tag of a GitLab project (``group/sub/repo``), or None on failure."""
+    import os
+    from urllib.parse import quote
+
+    host = os.environ.get("GITLAB_BASE_URL", "https://gitlab.com").rstrip("/")
+    headers = {}
+    token = os.environ.get("GITLAB_TOKEN")
+    if token:
+        headers["PRIVATE-TOKEN"] = token
+    try:
+        r = httpx.get(
+            f"{host}/api/v4/projects/{quote(path, safe='')}/repository/tags",
+            params={"order_by": "updated", "sort": "desc", "per_page": 1},
+            timeout=_API_TIMEOUT,
+            headers=headers,
+        )
+        if r.status_code == 200 and r.json():
+            return r.json()[0]["name"].lstrip("v")
+    except Exception:
+        pass
+    return None
+
+
 def _print_foundation_section(sca: Any) -> None:
     """Print foundation freshness for all scaffold entries that have template + ref set."""
-    entries: list[tuple[str, str, str]] = []  # (label, org/repo, declared_ref)
+    entries: list[tuple[str, str, str, str]] = []  # (label, provider, path, declared_ref)
 
     def _collect(label: str, entry: Any) -> None:
         if entry is None:
@@ -191,11 +215,11 @@ def _print_foundation_section(sca: Any) -> None:
         ref = getattr(entry, "ref", "") or ""
         if not t or not ref:
             return
-        if t.startswith("gh:"):
-            slug = t[3:]  # e.g. drivestream-lab/python-fastapi-foundation
-            parts = slug.split("/", 1)
-            if len(parts) == 2:
-                entries.append((label, slug, ref.lstrip("v")))
+        from launchpad.schema.scaffold import split_template_shorthand
+
+        sh = split_template_shorthand(t)
+        if sh and len(sh[1].split("/", 1)) == 2:
+            entries.append((label, sh[0], sh[1], ref.lstrip("v")))
 
     _collect("meta", sca.meta)
     for rname, rentry in (sca.repos or {}).items():
@@ -206,10 +230,13 @@ def _print_foundation_section(sca: Any) -> None:
 
     _section("Foundation updates")
     api_unavailable = False
-    for label, slug, declared_ref in entries:
-        parts = slug.split("/", 1)
-        org_slug, repo_slug = parts[0], parts[1]
-        latest = _latest_tag(org_slug, repo_slug)
+    for label, tpl_provider, slug, declared_ref in entries:
+        repo_slug = slug.rsplit("/", 1)[1]
+        if tpl_provider == "gitlab":
+            latest = _latest_gitlab_tag(slug)
+        else:
+            org_slug = slug.split("/", 1)[0]
+            latest = _latest_tag(org_slug, repo_slug)
         if latest is None:
             api_unavailable = True
             print(f"  [?] {repo_slug:<38}  v{declared_ref}  (check unavailable)")

@@ -104,6 +104,14 @@ def _seed_harness_pin(
     print(f"  ✔  harness-pin generated  (profile: {profile_name})")
 
 
+def _default_board_url(org: str, provider: str) -> str:
+    """Boards landing page used when no board is bound yet."""
+    if provider == "gitlab":
+        host = os.environ.get("GITLAB_BASE_URL", "https://gitlab.com").rstrip("/")
+        return f"{host}/groups/{org}/-/boards"
+    return f"https://github.com/orgs/{org}/projects"
+
+
 def _fill_agents_placeholders(
     content: str,
     *,
@@ -947,7 +955,11 @@ def _run_apply_harness(
     repo_path = Path(ws).expanduser().resolve() / target
     binding = resolve_board_binding(org, gov.project_board, provider=provider)
     board_name = binding.name if binding.configured and profile_name != PM_HARNESS_PROFILE else ""
-    board_url = binding.url if binding.configured and profile_name != PM_HARNESS_PROFILE else ""
+    board_url = (
+        binding.url
+        if binding.configured and profile_name != PM_HARNESS_PROFILE
+        else _default_board_url(org, provider)
+    )
 
     print(f"apply-harness  →  {h.org}/{target}  [profile: {profile_name}]")
     clone_ok = repo_path.is_dir()

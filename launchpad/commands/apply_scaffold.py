@@ -129,11 +129,7 @@ def _print_exists_hint(
 
 def _resolve_template_url(entry: ScaffoldEntry) -> str:
     """Resolve template shorthand to a clonable URL."""
-    t = entry.template
-    if t.startswith("gh:"):
-        slug = t[3:]
-        return f"https://github.com/{slug}"
-    return t
+    return entry.resolve_template_url()
 
 
 def _run_cookiecutter(

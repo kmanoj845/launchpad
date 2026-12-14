@@ -28,7 +28,7 @@ from launchpad.github_client import GitHubClient, GitHubError
 from launchpad.gitlab_client import GitLabClient, GitLabError
 
 
-_TOKEN_PLACEHOLDER = "github_pat_REPLACE_ME"
+_TOKEN_PLACEHOLDERS = {"github_pat_REPLACE_ME", "glpat_REPLACE_ME"}
 
 
 def run(*, verbose: bool = False) -> int:
@@ -60,7 +60,7 @@ def run(*, verbose: bool = False) -> int:
         else:
             warnings.append(
                 f"env file not found: {env_file}\n"
-                f"  Create it with your GITHUB_TOKEN — run: launchpad onboard interview"
+                f"  Create it with your GITHUB_TOKEN/GITLAB_TOKEN — run: launchpad onboard interview"
             )
 
     # ── Meta repo path / programme.yaml ─────────────────────────────────────
@@ -142,7 +142,7 @@ def run(*, verbose: bool = False) -> int:
             f"  Add it to {env_hint} and make sure the env file is loaded.\n"
             f"  The token is loaded automatically when you pass --client <id>."
         )
-    elif token == _TOKEN_PLACEHOLDER:
+    elif token in _TOKEN_PLACEHOLDERS:
         env_file_path = ENV_D_DIR / f"{client_id or 'unknown'}.env"
         errors.append(
             f"{token_var} is still the placeholder value\n"

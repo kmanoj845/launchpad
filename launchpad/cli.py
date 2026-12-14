@@ -46,7 +46,7 @@ from launchpad.schema.errors import SchemaError
 def _add_apply_flags(parser: argparse.ArgumentParser) -> None:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--dry-run", action="store_true", default=True, help="print actions only (default)")
-    group.add_argument("--apply", action="store_true", help="execute against GitHub API")
+    group.add_argument("--apply", action="store_true", help="execute against the forge API (GitHub or GitLab)")
 
 
 def _add_scope_flags(parser: argparse.ArgumentParser) -> None:

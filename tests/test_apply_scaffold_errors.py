@@ -30,3 +30,35 @@ def test_parse_cookiecutter_output_stops_at_traceback():
 
 def test_parse_cookiecutter_output_empty():
     assert _parse_cookiecutter_output("") == []
+
+
+def test_resolve_template_url_shorthands(monkeypatch):
+    from launchpad.schema.scaffold import resolve_template_url
+
+    monkeypatch.delenv("GITLAB_BASE_URL", raising=False)
+    assert resolve_template_url("gh:o/r") == "https://github.com/o/r"
+    assert resolve_template_url("gl:g/sub/r") == "https://gitlab.com/g/sub/r"
+    monkeypatch.setenv("GITLAB_BASE_URL", "https://git.example.com/")
+    assert resolve_template_url("gl:g/sub/r") == "https://git.example.com/g/sub/r"
+    assert resolve_template_url("git+https://x/y.git") == "git+https://x/y.git"
+
+
+def test_foundation_section_checks_gitlab_templates(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from launchpad.commands import status
+
+    monkeypatch.setattr(status, "_latest_gitlab_tag", lambda path: "0.2.0")
+    entry = SimpleNamespace(template="gl:grp/sub/py-foundation", ref="v0.1.0")
+    status._print_foundation_section(SimpleNamespace(meta=None, repos={"app": entry}))
+    out = capsys.readouterr().out
+    assert "py-foundation" in out and "v0.2.0 available" in out
+
+
+def test_default_board_url_by_provider(monkeypatch):
+    from launchpad.commands.apply_harness import _default_board_url
+
+    monkeypatch.delenv("GITLAB_BASE_URL", raising=False)
+    assert _default_board_url("o", "github") == "https://github.com/orgs/o/projects"
+    monkeypatch.setenv("GITLAB_BASE_URL", "https://git.example.com")
+    assert _default_board_url("a/b", "gitlab") == "https://git.example.com/groups/a/b/-/boards"

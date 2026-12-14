@@ -16,7 +16,10 @@ meta            Scaffold config for the meta repo.
   enabled       True if scaffold should be applied.
   engine        "cookiecutter" (default, only supported engine).
   template      Template source:
-                  "gh:<org>/<repo>"  → GitHub SSH clone
+                  "gh:<org>/<repo>"  → https://github.com/<org>/<repo>
+                  "gl:<group>/<repo>" → GITLAB_BASE_URL (default
+                                        https://gitlab.com) + /<group>/<repo>;
+                                        group may be a nested path
                   "git+https://..."  → arbitrary git URL
                   "/path/to/local"   → local filesystem path
   ref           Git ref to checkout (tag or branch).
@@ -29,6 +32,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import os
+
 import yaml
 
 from launchpad.schema.errors import SchemaError
@@ -37,6 +42,25 @@ API_VERSION = "launchpad/v1"
 KIND = "ScaffoldConfig"
 
 _SUPPORTED_ENGINES = {"cookiecutter"}
+
+
+def resolve_template_url(template: str) -> str:
+    """Resolve ``gh:`` / ``gl:`` shorthand to a clonable URL; pass others through."""
+    if template.startswith("gh:"):
+        return f"https://github.com/{template[3:]}"
+    if template.startswith("gl:"):
+        host = os.environ.get("GITLAB_BASE_URL", "https://gitlab.com").rstrip("/")
+        return f"{host}/{template[3:]}"
+    return template
+
+
+def split_template_shorthand(template: str) -> tuple[str, str] | None:
+    """Return ``(provider, "<path>")`` for gh:/gl: shorthand, else None."""
+    if template.startswith("gh:"):
+        return "github", template[3:]
+    if template.startswith("gl:"):
+        return "gitlab", template[3:]
+    return None
 
 
 class ScaffoldEntry:
@@ -63,7 +87,7 @@ class ScaffoldEntry:
                 raise SchemaError(
                     f"scaffold.{name!r}: enabled=true requires 'template'",
                     path=path,
-                    hint="Set template: to a gh:<org>/<repo>, git URL, or local path",
+                    hint="Set template: to gh:<org>/<repo>, gl:<group>/<repo>, git URL, or local path",
                 )
             if not ref:
                 raise SchemaError(
@@ -82,11 +106,7 @@ class ScaffoldEntry:
 
     def resolve_template_url(self) -> str:
         """Resolve template shorthand to a full git-clone URL."""
-        t = self.template
-        if t.startswith("gh:"):
-            slug = t[3:]
-            return f"https://github.com/{slug}"
-        return t
+        return resolve_template_url(self.template)
 
 
 class ScaffoldSchema:
