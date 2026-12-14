@@ -1,10 +1,11 @@
 # prayog-skills — GitLab compatibility gaps
 
-**Status: fixed.** All 7 gaps below are resolved on `prayog-skills`'
-`feat/gitlab-compat` branch (commits `7aaf66b`, `1a7d01c`), based off
-`develop`. Not yet pushed/PR'd — that's a separate `prayog-skills`-repo
-action, tracked independently of this launchpad PR. This document is kept
-as the findings record; see "Fix summary" below for what actually shipped.
+**Status: fixed, for the human-walked skills only.** All 7 gaps below are
+resolved on the `kmanoj845/prayog-skills` fork's `feat/gitlab-compat` branch
+(tag `v0.5.6-gitlab-rc.1`), based off `develop`. Not yet in upstream
+`drivestream-lab/prayog-skills`. This document is kept as the findings record;
+see "Fix summary" below for what shipped. Gateflow's automated `ForgeClient`
+is not covered: see `gateflow-forgeclient-github-only.md`.
 
 Found while testing `feat/gitlab-provider` end-to-end against a real GitLab
 group (see `gitlab-provider-status.md`, `gitlab-provider-test-plan.md`).
@@ -129,6 +130,6 @@ are fixed on `prayog-skills`' `feat/gitlab-compat` branch (`7aaf66b`,
 
 ## Remaining action (separate from this launchpad PR)
 
-Push `prayog-skills`' `feat/gitlab-compat` branch and open a PR against
-that repo. Consider a `VERSION`/`CHANGELOG.md` bump there if this ships as
-a real release — neither was touched during this fix work.
+Open an upstream PR against `drivestream-lab/prayog-skills` and cut a release.
+Then bump the skills pin in each consuming repo, including Gateflow's
+`.harness-pin.yaml`.
