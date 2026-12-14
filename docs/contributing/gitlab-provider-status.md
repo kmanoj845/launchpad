@@ -180,17 +180,6 @@ changed to `ref: main` in the test client's own config.
 
 ## Cleanup
 
-Sandbox artifacts left on `git.idc.tarento.com`: group `mbl/cai/sdd.test`
-(created by the user), subgroup `sdd-test-devs`, projects `sdd-test-meta` and
-`sdd-test-app`. Delete the group when done to remove everything at once.
-Local clones: `~/Workspace/sdd-test/`. Local client registration:
-`~/.config/launchpad/clients.yaml` (id `sdd-test`) and
-`~/.config/launchpad/env.d/sdd-test.env` — remove both if the sandbox group
-is deleted.
-
-Second pass: group `mbl/cai/sangam` (created by the user), subgroup
-`pe-team`, project `sangam-meta`. Delete the group to remove everything at
-once. Local clone: `~/Workspace/sangam-meta/`. Local client registration:
-`~/.config/launchpad/clients.yaml` (id `sangam`) and
-`~/.config/launchpad/env.d/sangam.env` — remove both if the sandbox group
-is deleted.
+Both sandbox groups (`mbl/cai/sdd.test` and `mbl/cai/sangam`) have been
+deleted from `git.idc.tarento.com`, along with their local clones and
+`sdd-test` / `sangam` client registrations. Nothing is left to clean up.

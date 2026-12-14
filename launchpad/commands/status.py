@@ -193,7 +193,7 @@ def _latest_gitlab_tag(path: str) -> str | None:
     try:
         r = httpx.get(
             f"{host}/api/v4/projects/{quote(path, safe='')}/repository/tags",
-            params={"order_by": "updated", "sort": "desc", "per_page": 1},
+            params={"order_by": "version", "sort": "desc", "per_page": 1},
             timeout=_API_TIMEOUT,
             headers=headers,
         )
