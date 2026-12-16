@@ -11,6 +11,10 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ---
 
+## [0.5.39+gitlab] — 2026-12-16
+
+Local label for the fork of upstream 0.5.39. The GitLab provider work was already in this tree. The suffix is so `launchpad --version` is not the same string as the upstream release.
+
 ## [0.5.39] — 2026-09-30
 
 ### Changed
